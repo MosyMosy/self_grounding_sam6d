@@ -122,6 +122,28 @@ class Base_Segmentation:
             # score = (score + stability_score) / 2
         return seg_mask, score, stability_score
 
+    def _boxes_from_masks(self, masks):
+        """Bounding boxes for a chunk of masks. Inclusive max corner, as in get_bounding_box."""
+        binary = masks > 0
+        if binary.ndim == 4:
+            binary = binary[:, 0]
+        n, height, width = binary.shape
+        if n == 0:
+            return torch.zeros((0, 4), device=masks.device)
+        rows = binary.any(dim=2)
+        cols = binary.any(dim=1)
+        row_idx = torch.arange(height, device=binary.device).unsqueeze(0)
+        col_idx = torch.arange(width, device=binary.device).unsqueeze(0)
+        y_min = torch.where(rows, row_idx, height).amin(dim=1)
+        y_max = torch.where(rows, row_idx, -1).amax(dim=1)
+        x_min = torch.where(cols, col_idx, width).amin(dim=1)
+        x_max = torch.where(cols, col_idx, -1).amax(dim=1)
+        boxes = torch.stack([x_min, y_min, x_max, y_max], dim=1).to(dtype=torch.float32)
+        empty = ~rows.any(dim=1)
+        if empty.any():
+            boxes[empty] = boxes.new_tensor([0, 0, 2, 2])
+        return boxes
+
     def segment_by_prompt(
         self,
         prompt,
@@ -129,6 +151,7 @@ class Base_Segmentation:
         score_threshould=None,
         stability_thresh=None,
         prompt_mode="point",
+        nms_iou=None,
     ):
         if len(prompt) > batch_size:
             foreground_prompt_ds = TensorDataset(prompt)
@@ -138,23 +161,69 @@ class Base_Segmentation:
                 shuffle=False,
                 drop_last=False,
             )
-            seg_masks = []
+            mask_chunks = []
             seg_scores = []
             stability_scores = []
+            box_chunks = []
             for prompt_batch in foreground_prompt_dl:
                 prompt_ = prompt_batch[0]
-
                 seg_mask, seg_score, stability_score = self.segment_by_prompt_(
                     prompt_, score_threshould, stability_thresh, prompt_mode=prompt_mode
                 )
-
-                seg_masks.append(seg_mask)
+                if seg_mask.shape[0] == 0:
+                    continue
+                # Boxes are tiny. The full-resolution masks of this chunk are
+                # stored as bytes and released before the next decode, so a
+                # 1280x960 frame is never concatenated on the GPU.
+                box_chunks.append(self._boxes_from_masks(seg_mask))
+                mask_chunks.append((seg_mask > 0).to(torch.uint8).cpu())
                 seg_scores.append(seg_score)
                 stability_scores.append(stability_score)
+                del seg_mask
 
-            seg_masks = torch.cat(seg_masks, dim=0)
+            if not mask_chunks:
+                empty = torch.zeros((0, 1, 1), device=prompt.device)
+                zeros = torch.zeros((0,), device=prompt.device)
+                return empty, zeros, zeros
+
             seg_scores = torch.cat(seg_scores, dim=0)
             stability_scores = torch.cat(stability_scores, dim=0)
+            if nms_iou is not None:
+                boxes = torch.cat(box_chunks, dim=0)
+                keep = self.batched_nms(
+                    boxes=boxes,
+                    scores=(seg_scores + stability_scores) / 2,
+                    idxs=torch.zeros(boxes.shape[0], device=boxes.device),
+                    iou_threshold=nms_iou,
+                )
+                keep_cpu = keep.detach().cpu()
+                if keep_cpu.numel() == 0:
+                    empty = torch.zeros(
+                        (0, mask_chunks[0].shape[-2], mask_chunks[0].shape[-1]),
+                        device=prompt.device,
+                    )
+                    zeros = torch.zeros((0,), device=prompt.device)
+                    return empty, zeros, zeros
+                sizes = torch.tensor(
+                    [chunk.shape[0] for chunk in mask_chunks], dtype=torch.long
+                )
+                ends = torch.cumsum(sizes, dim=0)
+                chunk_ids = torch.searchsorted(ends, keep_cpu, right=True)
+                local = keep_cpu - (ends - sizes)[chunk_ids]
+                height, width = mask_chunks[0].shape[-2:]
+                ordered = torch.empty(
+                    (keep_cpu.shape[0], height, width), dtype=torch.uint8
+                )
+                for cid, chunk in enumerate(mask_chunks):
+                    sel = chunk_ids == cid
+                    if sel.any():
+                        ordered[sel] = chunk[local[sel]]
+                del mask_chunks
+                seg_masks = ordered.to(prompt.device).float()
+                seg_scores = seg_scores[keep]
+                stability_scores = stability_scores[keep]
+            else:
+                seg_masks = torch.cat(mask_chunks, dim=0)
         else:
             seg_masks, seg_scores, stability_scores = self.segment_by_prompt_(
                 prompt, score_threshould, stability_thresh, prompt_mode=prompt_mode

@@ -8,7 +8,7 @@ import os.path as osp
 
 @hydra.main(
     version_base=None,
-    config_path="/export/livia/home/vision/Myazdanpanah/projects/self_grounding_sam6d/configs/",
+    config_path="configs",
     config_name="run_inference",
 )
 def run_inference(cfg: DictConfig):
@@ -56,6 +56,7 @@ def run_inference(cfg: DictConfig):
     if cfg.model.onboarding_config.rendering_type == "pyrender":
         ref_dataloader_config.template_dir += f"templates_pyrender/{cfg.dataset_name}"
         ref_dataset = instantiate(ref_dataloader_config)
+        ref_dataset.root_dir = f"{query_dataloader_config.root_dir}"
     elif cfg.model.onboarding_config.rendering_type == "pbr":
         logging.info("Using BlenderProc for reference images")
         ref_dataloader_config._target_ = "provider.bop_pbr.BOPTemplatePBR"

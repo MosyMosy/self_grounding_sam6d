@@ -11,6 +11,9 @@ prompt_mode: ${prompt_mode} # "nomral" or "self_grounding"
 score_mode: ${score_mode} # "nomral" or "self_grounding"
 weight_scores: ${weight_scores} # True or False
 num_templates: ${num_templates}
+prototype_mode: ${prototype_mode}
+absent_seed: ${absent_seed}
+wrong_dataset: ${wrong_dataset}
 
 defaults:
 - segmentor_model: sam_main # sam_main or sam_main

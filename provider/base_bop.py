@@ -15,7 +15,9 @@ import torch
 from utils.bbox_utils import CropResizePad
 import pytorch_lightning as pl
 
-pl.seed_everything(2025)
+# Global RNG seed; see provider/bop.py. Template views are selected by
+# BOPTemplate(view_seed=...), not by this seed. Default unchanged.
+pl.seed_everything(int(os.environ.get("PRISMA_GLOBAL_SEED", "2025")))
 
 OBJ_IDS = {
     "icbin": [1, 2],

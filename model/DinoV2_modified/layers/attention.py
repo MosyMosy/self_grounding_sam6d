@@ -32,7 +32,22 @@ try:
         raise ImportError
 except ImportError:
     XFORMERS_AVAILABLE = False
-    warnings.warn("xFormers is not available (Attention)")
+    warnings.warn("xFormers is not available (Attention); using scaled_dot_product_attention")
+
+    def unbind(tensor, dim):
+        return torch.unbind(tensor, dim)
+
+    def memory_efficient_attention(query, key, value, attn_bias=None, p=0.0, scale=None):
+        # xFormers layout is (B, N, H, D). SDPA layout is (B, H, N, D).
+        if attn_bias is not None:
+            raise AssertionError("SDPA fallback does not support a block-diagonal attn_bias")
+        q = query.transpose(1, 2)
+        k = key.transpose(1, 2)
+        v = value.transpose(1, 2)
+        out = F.scaled_dot_product_attention(q, k, v, scale=scale)
+        return out.transpose(1, 2).contiguous()
+
+    XFORMERS_AVAILABLE = True
 
 
 class Attention(nn.Module):

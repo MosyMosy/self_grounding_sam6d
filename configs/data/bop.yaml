@@ -8,6 +8,9 @@ reference_dataloader:
   template_dir: ${machine.root_dir}/BOP/
   level_templates: 0
   pose_distribution: all
+  view_seed: ${template_seed}
+  view_level: ${template_view_level}
+  num_views: ${num_templates}
   processing_config:
     image_size: ${model.descriptor_model.image_size}
     max_num_scenes: 10 # config for reference frames selection

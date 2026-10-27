@@ -17,6 +17,14 @@ hydra:
 prompt_mode: grid # "normal" or "self_grounding" "grid"
 score_mode: normal # "normal" or "self_grounding"
 weight_scores: False
+prototype_mode: pooled # pooled | per_object | shuffled | wrong | generic | present | absent
+absent_seed: 0 # seed of the per-image absent-object draw (prototype_mode=absent)
+# Template views. null = all level-0 views (42), caches in the template folder (original setting).
+# k = random subset of num_templates views of icosphere level template_view_level
+# (level 1 = 162 views), np.random.RandomState(k); caches in a seed-specific sub-folder.
+template_seed: null
+template_view_level: 1
+wrong_dataset: ycbv
 
 save_dir: ./log/${name_exp}
 name_exp: initial

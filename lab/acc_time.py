@@ -1,102 +1,97 @@
-import numpy as np
+"""Fig. 1 (fig:acc_time): mean AP versus runtime, values from Table tab:bop_seg.
+
+Marker area (in pt^2 at the saved figure size) = AREA_PER_AP_PER_S * AP / runtime, i.e. proportional
+to AP per second. Filled markers: timed by us on one NVIDIA RTX A6000 (reproduced SAM6D rows and ours).
+Hollow markers: runtime taken from the original publication. NIDS-Net (pure) is drawn as a square
+because Table 1 lists it with the adaptation-based NIDS-Net variants (CA/WA are not plotted: their
+adaptation time is not reported).
+
+Usage: python Code/lab/acc_time.py   (writes acc_time.pdf next to main.tex)
+"""
+import os
+
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+import numpy as np
 
-# Data from the table
-methods = ["ZeroPose", "CNOS", "CNOS$^f$", "SAM6D", "NIDS-Net", "SAM6D$^f$", "Ours"]
-acc = np.array([36.5, 39.7, 40.4, 48.0, 44.8, 44.8, 49.2])
-time = np.array([3.820, 0.220, 1.850, 2.323, 0.49, 0.21, 0.745])
-# Beautiful Viridis-inspired colors for each method
-colors = ['#5A0000', '#af4b91', '#d7642c', '#e6a532', '#00a0e1', '#466eb4', '#41afaa']
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
+# name, mean AP, time [s], timed on our A6000?, marker, label offset (points), ha
+# Mean AP and time columns of Table tab:bop_seg.
+POINTS = [
+    ("ZeroPose", 36.5, 3.82, False, "o", (0, 9), "center"),
+    ("CNOS$^f$", 41.2, 0.22, False, "o", (10, -2), "left"),
+    ("CNOS", 40.4, 1.85, False, "o", (0, -8), "center"),
+    ("SAM6D$^f$", 44.8, 0.21, True, "o", (13, -3), "left"),
+    ("SAM6D", 48.0, 2.32, True, "o", (0, 10), "center"),
+    ("NIDS-Net (pure)", 44.8, 0.49, False, "s", (4, -10), "left"),
+    ("Ours (MPG+SG+CW)", 49.2, 0.77, True, "o", (0, 9), "center"),
+]
+# Okabe-Ito colour-blind-safe palette
+COLORS = {
+    "ZeroPose": "#999999",
+    "CNOS$^f$": "#E69F00",
+    "CNOS": "#E69F00",
+    "SAM6D$^f$": "#0072B2",
+    "SAM6D": "#0072B2",
+    "NIDS-Net (pure)": "#CC79A7",
+    "Ours (MPG+SG+CW)": "#D55E00",
+}
+AREA_PER_AP_PER_S = 2.0  # pt^2 per (AP point / s)
+FS = 14
 
+plt.rcParams.update({"font.size": FS, "font.family": "DejaVu Sans"})
+fig, ax = plt.subplots(figsize=(5.4, 3.9))
+ax.set_xscale("log")
 
+for name, ap, t, timed, mk, off, ha in POINTS:
+    area = AREA_PER_AP_PER_S * ap / t
+    c = COLORS[name]
+    ax.scatter(t, ap, s=area, marker=mk, zorder=3,
+               facecolor=c if timed else "white", edgecolor=c, linewidth=1.8,
+               alpha=0.85 if timed else 1.0)
+    ax.annotate(name, (t, ap), xytext=off, textcoords="offset points", ha=ha, va="bottom" if off[1] > 0 else "top",
+                fontsize=FS - 1, zorder=4)
 
-acc_norm = (acc - min(acc)) / (max(acc) - min(acc))
-time_norm = (time - min(time)) / (max(time) - min(time)) + 0.5
-font_size = 18
-axis_font_size = 16
+# SAM6D vs ours
+sam = [p for p in POINTS if p[0] == "SAM6D"][0]
+ours = [p for p in POINTS if p[0].startswith("Ours")][0]
+col = "#222222"
+ax.annotate("", xy=(ours[2], sam[1]), xytext=(sam[2], sam[1]),
+            arrowprops=dict(arrowstyle="<->", color=col, lw=1.3), zorder=2)
+ax.text(np.sqrt(ours[2] * sam[2]), sam[1] - 0.35, f"{sam[2] / ours[2]:.1f}$\\times$ faster", ha="center", va="top",
+        fontsize=FS - 1, color=col)
+ax.annotate("", xy=(ours[2], sam[1]), xytext=(ours[2], ours[1]),
+            arrowprops=dict(arrowstyle="<->", color=col, lw=1.3), zorder=2)
+ax.text(ours[2] / 1.07, (sam[1] + ours[1]) / 2, f"+{ours[1] - sam[1]:.1f} AP", ha="right", va="center",
+        fontsize=FS - 1, color=col)
 
-# Bubble sizes based on a weighted acc/time ratio
-alpha = 20
-bubble_size = [(a / (t)) for a, t in zip(acc_norm, time_norm)]
-bubble_size = (bubble_size - min(bubble_size)) / (max(bubble_size) - min(bubble_size)) + 0.5
-bubble_size = (bubble_size * alpha)**2.2
+ax.set_xlabel("Runtime per image (s, log scale)")
+ax.set_ylabel("Mean AP (7 BOP datasets)")
+ax.set_xticks([0.2, 0.5, 1, 2, 4])
+ax.set_xticklabels(["0.2", "0.5", "1", "2", "4"])
+ax.set_xlim(0.14, 6.0)
+ax.set_ylim(35, 51.8)
+ax.set_yticks([36, 40, 44, 48])
+ax.grid(color="0.8", linestyle="--", linewidth=0.6, zorder=0)
+ax.spines["top"].set_visible(False)
+ax.spines["right"].set_visible(False)
 
+# legends: timing source / marker shape, and marker size
+h_src = [
+    Line2D([], [], marker="o", ls="", ms=8, mfc="0.35", mec="0.35", label="timed on our A6000"),
+    Line2D([], [], marker="o", ls="", ms=8, mfc="white", mec="0.35", mew=1.6, label="published runtime"),
+    Line2D([], [], marker="s", ls="", ms=8, mfc="white", mec="0.35", mew=1.6, label="adaptation group"),
+]
+leg1 = ax.legend(handles=h_src, loc="lower left", fontsize=FS - 2, frameon=True, framealpha=0.95,
+                 handletextpad=0.3, borderpad=0.4, labelspacing=0.3)
+ax.add_artist(leg1)
+h_size = [ax.scatter([], [], s=AREA_PER_AP_PER_S * v, marker="o", facecolor="none", edgecolor="0.35", lw=1.2,
+                     label=f"{v}") for v in (20, 50, 200)]
+ax.legend(handles=h_size, title="AP/s", loc="upper left", fontsize=FS - 2, title_fontsize=FS - 2,
+          ncol=1, frameon=True, framealpha=0.95, handletextpad=0.2, borderpad=0.4, labelspacing=0.5)
 
-
-# Create the plot
-fig, ax = plt.subplots(figsize=(8, 6))
-
-# Add gradient background
-n = 100  # Resolution of the gradient
-gradient = np.zeros((n, n, 4))  # Create an RGBA gradient
-
-# Fill the gradient from light green (top-left) to light red (bottom-right)
-for i in range(n):
-    for j in range(n):
-        gradient[-i, j, 0] = j / (n - 1) * 0.8  # Red component
-        gradient[-i, j, 1] = i / (n - 1) * 0.8  # Green component
-        gradient[-i, j, 2] = 0  # No blue component
-        gradient[-i, j, 3] = 0.2  # Alpha for transparency
-
-# Plot the gradient background
-# ax.imshow(gradient, extent=[min(time) - 0.5, max(time) + 0.5, min(acc) - 2, max(acc) + 2], aspect='auto')
-
-# Plot each method with different colors and bubble sizes
-for i, method in enumerate(methods):
-    ax.scatter(time[i], acc[i], s=bubble_size[i], color=colors[i], alpha=0.7,  linewidth=0.5, zorder=2)
-
-# Coordinates for SAM6D and Ours
-sam6d_time = time[methods.index("SAM6D")]
-ours_time = time[methods.index("Ours")]
-sam6d_acc = acc[methods.index("SAM6D")]
-ours_acc = acc[methods.index("Ours")]
-
-# Draw the horizontal two-way arrow at SAM6D's accuracy level
-color_text = '#1b0154'
-ax.annotate(
-    '', 
-    xy=(ours_time, sam6d_acc), 
-    xytext=(sam6d_time, sam6d_acc),
-    arrowprops=dict(arrowstyle="<->", color=color_text, linestyle='solid', linewidth=1.5)
-)
-
-# Add "3X faster" label below the horizontal arrow with background
-ax.text((sam6d_time + ours_time) / 2, sam6d_acc - 0.6, "3x Faster", ha='center', fontsize=axis_font_size,
-        color=color_text, bbox=dict( alpha=0, edgecolor='none', pad=3))
-
-# Draw the vertical two-way arrow for "1.2%" from "Ours" down to SAM6D
-ax.annotate(
-    '',
-    xy=(ours_time, sam6d_acc),
-    xytext=(ours_time, ours_acc),
-    arrowprops=dict(arrowstyle="<->", color=color_text, linestyle='solid', linewidth=1.5)
-)
-
-# Add "1.2%" label to the left side of the vertical arrow with background
-ax.text(ours_time - 0.1, (sam6d_acc + ours_acc) / 2, "1.2%", ha='right', fontsize=axis_font_size,
-        color=color_text, bbox=dict(alpha=0, edgecolor='none', pad=3))
-
-# Labels for axes
-ax.set_xlabel("Time (seconds)", fontsize=font_size)
-ax.set_ylabel("Average Precision", fontsize=font_size)
-
-# Add custom grid with enhanced styling
-ax.grid(color='gray', linestyle='--', linewidth=0.7, alpha=0.7)
-ax.tick_params(axis='both', labelsize=axis_font_size)
-
-# Add benchmark reference lines for ACC and Time
-ax.axhline(40, color='grey', linestyle='--', linewidth=0.7, alpha=0.5)
-ax.axhline(50, color='grey', linestyle='--', linewidth=0.7, alpha=0.5)
-ax.axvline(1.0, color='grey', linestyle='--', linewidth=0.7, alpha=0.5)
-ax.axvline(2.0, color='grey', linestyle='--', linewidth=0.7, alpha=0.5)
-
-# Custom legend for each method with corresponding color
-for i, method in enumerate(methods):
-    ax.scatter([], [], s=100, color=colors[i], label=method, alpha=0.7, edgecolor='black', linewidth=0.5)
-ax.legend(loc="upper right", fontsize=axis_font_size, title="Methods", title_fontsize=axis_font_size)
-
-# Display the plot
-plt.tight_layout(pad=1.0)
-plt.savefig("acc_time.pdf")
-plt.show()
+fig.tight_layout(pad=0.3)
+fig.savefig(os.path.join(ROOT, "acc_time.pdf"))

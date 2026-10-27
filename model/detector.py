@@ -8,7 +8,7 @@ import os
 import os.path as osp
 from torchvision.utils import make_grid, save_image
 import pytorch_lightning as pl
-from utils.inout import save_json, load_json, save_json_bop23, save_configs
+from utils.inout import save_json, load_json, save_json_bop23, save_configs, get_root_project
 from model.utils import BatchedData, Detections, convert_npz_to_json
 from hydra.utils import instantiate
 import time
@@ -27,7 +27,30 @@ from model.segmentation.prompt_helper import get_grid_coordinates
 
 from sam2.build_sam import build_sam2
 from sam2.sam2_image_predictor import SAM2ImagePredictor
-from pytorch3d.ops import sample_farthest_points
+def sample_farthest_points(points, lengths, K):
+    """Deterministic farthest-point sampling, starting at the first valid point.
+
+    Matches the call shape of pytorch3d.ops.sample_farthest_points used below:
+    points is (O, M, D), lengths is (O,), and the return's first element is (O, K, D).
+    """
+    n_obj, _, dim = points.shape
+    out = torch.zeros(n_obj, K, dim, device=points.device, dtype=points.dtype)
+    for obj_i in range(n_obj):
+        n_valid = int(lengths[obj_i].item())
+        n_valid = max(n_valid, 1)
+        k_take = min(K, n_valid)
+        pts = points[obj_i, :n_valid]
+        chosen = [0]
+        min_dist = torch.full((n_valid,), float("inf"), device=points.device)
+        for _ in range(1, k_take):
+            dist = torch.cdist(pts[chosen[-1]].unsqueeze(0), pts).squeeze(0)
+            min_dist = torch.minimum(min_dist, dist)
+            chosen.append(int(torch.argmax(min_dist).item()))
+        selected = pts[chosen]
+        if k_take < K:
+            selected = torch.cat([selected, selected[-1:].repeat(K - k_take, 1)], dim=0)
+        out[obj_i] = selected
+    return out, None
 
 
 def shift_and_pad_nonzero_tokens(x):
@@ -92,8 +115,15 @@ def select_prototypes_cascade(x, k, stages=1, tau=0.05):
         tokens_all = torch.cat(
             [tokens[o, : lengths[o]] for o in range(O)], dim=0
         )  # (total_valid_tokens, d)
-        dist_to_all = torch.cdist(P_norm, tokens_all)  # (O, k_curr, OM)
-        separation_score = dist_to_all.mean(dim=-1)  # (O, k_curr)
+        # Mean distance to every valid token. Chunked so T-LESS-sized banks
+        # do not materialize an (objects x prototypes x tokens) matrix.
+        sum_dist = torch.zeros(O, k_curr, device=P.device, dtype=P.dtype)
+        token_chunk = 2048
+        n_tokens = tokens_all.shape[0]
+        for start in range(0, n_tokens, token_chunk):
+            part = tokens_all[start : start + token_chunk].unsqueeze(0).expand(O, -1, -1)
+            sum_dist = sum_dist + torch.cdist(P_norm, part).sum(dim=-1)
+        separation_score = sum_dist / max(n_tokens, 1)
 
         # 3. Combined score: prefer high coverage + high separation
         # Optional: normalize each score across candidates
@@ -160,6 +190,11 @@ class Instance_Segmentation_Model(pl.LightningModule):
 
         logging.info(f"Init CNOS done!")
 
+    def _template_cache_dir(self):
+        """Folder for template descriptor caches. Equals the template folder in the
+        original setting; seed-specific when a random view subset is used."""
+        return getattr(self.ref_dataset, "cache_dir", self.ref_dataset.template_dir)
+
     def set_reference_objects(self):
         os.makedirs(
             osp.join(self.log_dir, f"predictions/{self.dataset_name}"), exist_ok=True
@@ -171,9 +206,12 @@ class Instance_Segmentation_Model(pl.LightningModule):
             "descriptors": BatchedData(None),
             "appe_descriptors": BatchedData(None),
         }
-        descriptors_path = osp.join(self.ref_dataset.template_dir, "descriptors.pth")
+        feat_tag = getattr(self.descriptor_model, "model_name", "dinov2")
+        descriptors_path = osp.join(
+            self._template_cache_dir(), f"descriptors_{feat_tag}.pth"
+        )
         appe_descriptors_path = osp.join(
-            self.ref_dataset.template_dir, "descriptors_appe.pth"
+            self._template_cache_dir(), f"descriptors_appe_{feat_tag}.pth"
         )
 
         # Loading main descriptors
@@ -598,6 +636,11 @@ class Instance_Segmentation_Model(pl.LightningModule):
         save_json_bop23(detections_path, self.final_results)
 
         logging.info(f"Saved predictions to {detections_path}")
+        if getattr(self, "prototype_ids_log", None):
+            # Which objects prompted each image (present/absent controls).
+            ids_path = f"{self.log_dir}/{self.name_prediction_file}_prompt_objects.json"
+            save_json(ids_path, self.prototype_ids_log)
+            logging.info(f"Saved prompt object ids to {ids_path}")
         # save log
         log_path = f"{self.log_dir}/{self.name_prediction_file}_time.txt"
         with open(log_path, "w") as f:
@@ -635,6 +678,9 @@ class prompted_segmentation(Instance_Segmentation_Model):
         score_mode,
         weight_scores,
         num_templates,
+        prototype_mode="pooled",
+        wrong_dataset="ycbv",
+        absent_seed=0,
         **kwargs,
     ):
         super().__init__(
@@ -655,6 +701,10 @@ class prompted_segmentation(Instance_Segmentation_Model):
         self.prompt_mode = prompt_mode
         self.score_mode = score_mode
         self.num_templates = num_templates
+        self.prototype_mode = prototype_mode
+        self.wrong_dataset = wrong_dataset
+        self.absent_seed = absent_seed
+        self.prototype_ids_log = []
 
         if self.prompt_mode == "self_grounding":
             for _, module in self.descriptor_model.named_modules():
@@ -677,6 +727,8 @@ class prompted_segmentation(Instance_Segmentation_Model):
             self.set_reference_object_pointcloud()
             self.set_last_token()
             self.set_grounding_info()
+            if self.prompt_mode == "self_grounding":
+                self._save_proto_cache()
 
             self.proposal_stage_duration = []
             self.dino_stage_duration = []
@@ -701,9 +753,16 @@ class prompted_segmentation(Instance_Segmentation_Model):
                 self.generate_foreground_prompt(batch, threshold=self.sim_thresh)
             )
         elif self.prompt_mode == "self_grounding":
-            foreground_prompt_locations, foreground_prompt_map = (
-                self.generate_foreground_prompt_sg(batch, threshold=self.sim_thresh)
-            )
+            if self.prototype_mode == "pooled":
+                foreground_prompt_locations, foreground_prompt_map = (
+                    self.generate_foreground_prompt_sg(batch, threshold=self.sim_thresh)
+                )
+            else:
+                foreground_prompt_locations, foreground_prompt_map = (
+                    self.generate_foreground_prompt_controls(
+                        batch, threshold=self.sim_thresh
+                    )
+                )
         elif self.prompt_mode == "grid":
             foreground_prompt_locations = get_grid_coordinates(
                 size=(32, 32),
@@ -763,9 +822,10 @@ class prompted_segmentation(Instance_Segmentation_Model):
         seg_masks, seg_scores, stability_scores = (
             self.segmentor_model.segment_by_prompt(
                 prompt=point_prompt_scaled,
-                batch_size=64,
+                batch_size=32,
                 score_threshould=0.88,
                 stability_thresh=0.85,
+                nms_iou=0.7,
             )
         )
         if len(seg_masks) == 0:
@@ -778,12 +838,12 @@ class prompted_segmentation(Instance_Segmentation_Model):
         keep_idxs = self.segmentor_model.batched_nms(
             boxes=seg_boxes.float(),
             scores=(seg_scores + stability_scores) / 2,
-            idxs=torch.zeros(len(seg_masks)).to(self.device),  # categories
+            idxs=torch.zeros(len(seg_masks), device=seg_boxes.device),
             iou_threshold=0.7,
         )
-        seg_masks = seg_masks[keep_idxs]
-        seg_scores = seg_scores[keep_idxs]
-        seg_boxes = seg_boxes[keep_idxs]
+        seg_masks = seg_masks[keep_idxs].to(self.device)
+        seg_scores = seg_scores[keep_idxs].to(self.device)
+        seg_boxes = seg_boxes[keep_idxs].to(self.device)
 
         # init detections with masks and boxes
         detections = Detections({"masks": seg_masks.float(), "boxes": seg_boxes})
@@ -969,7 +1029,10 @@ class prompted_segmentation(Instance_Segmentation_Model):
 
         start_time = time.time()
         self.ref_data["last_token"] = BatchedData(None)
-        last_token_path = osp.join(self.ref_dataset.template_dir, "last_token.pth")
+        feat_tag = getattr(self.descriptor_model, "model_name", "dinov2")
+        last_token_path = osp.join(
+            self._template_cache_dir(), f"last_token_{feat_tag}.pth"
+        )
 
         # Loading appearance descriptors
         if self.onboarding_config.rendering_type == "pbr":
@@ -1003,6 +1066,244 @@ class prompted_segmentation(Instance_Segmentation_Model):
             f"Runtime: {end_time-start_time:.02f}s, Query shape: {self.ref_data['last_token'].shape}, \
             Query descriptors shape: {self.ref_data['last_token'].shape}"
         )
+
+    def _proto_cache_path(self, dataset_name):
+        model_name = getattr(self.descriptor_model, "model_name", "dinov2")
+        cache_dir = osp.join(get_root_project(), "log", "proto_cache")
+        os.makedirs(cache_dir, exist_ok=True)
+        # Seeded view subsets get their own prototype file; the original
+        # (level-0, all views) name is unchanged.
+        view_seed = getattr(getattr(self, "ref_dataset", None), "view_seed", None)
+        suffix = "" if view_seed is None else f"_seed{int(view_seed)}"
+        return osp.join(cache_dir, f"{dataset_name}_{model_name}{suffix}.pt")
+
+    def _view_prototypes(self):
+        """Per-object prototypes before the scene-side renormalization.
+
+        g_obj is the mean Self-Grounding cache over views, shape (O, L, 4, C).
+        tok_obj is the head-normalized patch token averaged over views, shape (O, C).
+        Averaging tok_obj over objects reproduces the pooled MPG prototype.
+        """
+        grounding = self.ref_data["grounding_info"][:, : self.num_templates]
+        g_obj = grounding.mean(dim=1)
+
+        feats = self.ref_data["last_token"][:, : self.num_templates]
+        mask_sum = (feats.sum(dim=-1) > 0).sum(dim=-1)
+        mask_sum = mask_sum.clone()
+        mask_sum[mask_sum == 0] = 1e-6
+        feats = feats.sum(dim=-2) / mask_sum.unsqueeze(-1)
+        num_heads = self.descriptor_model.model.num_heads
+        head_dim = feats.shape[-1] // num_heads
+        n_obj, n_view, _ = feats.shape
+        feats = F.normalize(feats.view(n_obj, n_view, num_heads, head_dim), dim=-1)
+        feats = feats.view(n_obj, n_view, num_heads * head_dim)
+        tok_obj = feats.mean(dim=1)
+        return g_obj, tok_obj
+
+    def _save_proto_cache(self):
+        path = self._proto_cache_path(self.dataset_name)
+        if osp.exists(path):
+            return
+        g_obj, tok_obj = self._view_prototypes()
+        torch.save({"g_obj": g_obj.detach().cpu(), "tok_obj": tok_obj.detach().cpu()}, path)
+        logging.info(f"Saved prototype cache to {path}")
+
+    def _shuffle_perm(self, n_obj):
+        if n_obj < 2:
+            return torch.arange(n_obj)
+        rng = np.random.RandomState(0)
+        perm = rng.permutation(n_obj)
+        for i in range(n_obj):
+            if perm[i] == i:
+                j = (i + 1) % n_obj
+                perm[i], perm[j] = perm[j], perm[i]
+        return torch.as_tensor(perm, dtype=torch.long)
+
+    def _wrong_dataset_name(self):
+        alt = self.wrong_dataset
+        if alt == self.dataset_name:
+            alt = "lmo" if self.dataset_name != "lmo" else "tless"
+        return alt
+
+    def _load_wrong_prototype(self):
+        alt = self._wrong_dataset_name()
+        path = self._proto_cache_path(alt)
+        if not osp.exists(path):
+            raise FileNotFoundError(
+                f"Wrong-set prototype cache missing: {path}. Run prototype_mode=pooled on {alt} first."
+            )
+        cached = torch.load(path, map_location=self.device)
+        g_obj = cached["g_obj"].mean(dim=0, keepdim=True).to(self.device)
+        tok_obj = cached["tok_obj"].mean(dim=0, keepdim=True).to(self.device)
+        logging.info(f"Using pooled prototype from {alt} for wrong-set control")
+        return g_obj, tok_obj
+
+    def _generic_foreground_prototype(self):
+        if getattr(self, "_generic_cache", None) is not None:
+            return self._generic_cache
+        size = int(self.descriptor_model.proposal_size)
+        yy, xx = torch.meshgrid(
+            torch.linspace(-1, 1, size, device=self.device),
+            torch.linspace(-1, 1, size, device=self.device),
+            indexing="ij",
+        )
+        mask = ((xx / 0.55) ** 2 + (yy / 0.75) ** 2) <= 1
+        image = mask.float().view(1, 1, size, size).repeat(1, 3, 1, 1)
+        mean = torch.tensor([0.485, 0.456, 0.406], device=self.device).view(1, 3, 1, 1)
+        std = torch.tensor([0.229, 0.224, 0.225], device=self.device).view(1, 3, 1, 1)
+        image = (image - mean) / std
+        mask_f = mask.float().unsqueeze(0)
+        grounding = self.descriptor_model.compute_masked_patch_average_tokens(image, mask_f)
+        last = self.descriptor_model.compute_masked_patch_last_token(image, mask_f)
+        # One synthetic view: grounding (1, L, 4, C), last (1, P, C).
+        self.ref_data["grounding_info"] = grounding.unsqueeze(0)
+        self.ref_data["last_token"] = last.unsqueeze(0)
+        g_obj, tok_obj = self._view_prototypes()
+        self._generic_cache = (g_obj, tok_obj)
+        logging.info("Built a generic foreground prototype from a masked ellipse")
+        return g_obj, tok_obj
+
+    def _similarity_map(self, scene_desc, proto):
+        num_heads = self.descriptor_model.model.num_heads
+        head_dim = scene_desc.shape[-1] // num_heads
+        scene_desc = F.normalize(scene_desc.view(-1, num_heads, head_dim), dim=-1)
+        scene_desc = scene_desc.reshape(-1, num_heads * head_dim)
+        proto = F.normalize(proto.view(num_heads, head_dim), dim=-1).reshape(-1)
+        scene_desc = F.normalize(scene_desc, dim=-1)
+        proto = F.normalize(proto, dim=-1)
+        sim = scene_desc @ proto
+        sim_range = sim.max() - sim.min()
+        if float(sim_range) == 0:
+            return torch.zeros_like(sim)
+        return (sim - sim.min()) / sim_range
+
+    def _cap_prompt_groups(self, groups, max_n=2048):
+        groups = [g for g in groups if g is not None and len(g) > 0]
+        if not groups:
+            return torch.zeros((0, 2), device=self.device)
+        cursors = [0] * len(groups)
+        chosen = []
+        while len(chosen) < max_n:
+            progressed = False
+            for i, group in enumerate(groups):
+                if cursors[i] < len(group):
+                    chosen.append(group[cursors[i]])
+                    cursors[i] += 1
+                    progressed = True
+                    if len(chosen) >= max_n:
+                        break
+            if not progressed:
+                break
+        return torch.stack(chosen, dim=0)
+
+    def _present_absent_rows(self, batch, mode):
+        """Rows of the reference-object tensors used as prompt prototypes."""
+        ref_ids = [int(o) for o in self.ref_dataset.obj_ids]
+        targets = batch.get("target_obj_ids", None)
+        if targets is None:
+            raise ValueError("present/absent controls need target_obj_ids in the batch")
+        present_ids = sorted({int(o) for o in targets.reshape(-1).tolist()})
+        unknown = [o for o in present_ids if o not in ref_ids]
+        if unknown:
+            raise ValueError(f"Target objects {unknown} have no templates ({ref_ids})")
+        scene_id = int(batch["scene_id"][0])
+        frame_id = int(batch["frame_id"][0])
+        if mode == "present":
+            chosen = present_ids
+        else:
+            pool = [o for o in ref_ids if o not in present_ids]
+            k = min(len(present_ids), len(pool))
+            rng = np.random.RandomState(
+                [int(self.absent_seed) & 0xFFFFFFFF, scene_id, frame_id]
+            )
+            chosen = sorted(int(o) for o in rng.choice(pool, size=k, replace=False)) if k else []
+        self.prototype_ids_log.append(
+            {
+                "scene_id": scene_id,
+                "im_id": frame_id,
+                "present": present_ids,
+                "prompt_obj_ids": chosen,
+            }
+        )
+        return [ref_ids.index(o) for o in chosen]
+
+    def generate_foreground_prompt_controls(self, batch, threshold=0.4):
+        """Prompt controls requested by the reviewers.
+
+        per_object: one prototype per target object, prompts unioned.
+        shuffled: same, but each object is routed with another object's prototype.
+        wrong: one pooled prototype from a different BOP dataset.
+        generic: one prototype from a synthetic foreground ellipse.
+        present: per-object prototypes of the objects listed for this image in
+            test_targets_bop19.json, prompts unioned.
+        absent: per-object prototypes of an equal number of dataset objects NOT
+            listed for this image (fewer if the dataset has too few), drawn with
+            a RandomState seeded by (absent_seed, scene_id, image_id).
+        Scoring and identity assignment are unchanged in every mode.
+        """
+        mode = self.prototype_mode
+        saved_grounding = self.ref_data["grounding_info"]
+        saved_last = self.ref_data["last_token"]
+        try:
+            if mode == "per_object":
+                g_obj, tok_obj = self._view_prototypes()
+            elif mode in ("present", "absent"):
+                g_obj, tok_obj = self._view_prototypes()
+                rows = self._present_absent_rows(batch, mode)
+                if len(rows) == 0:
+                    return torch.zeros((0, 2), device=self.device), None
+                rows_t = torch.as_tensor(rows, dtype=torch.long, device=g_obj.device)
+                g_obj = g_obj[rows_t]
+                tok_obj = tok_obj[rows_t]
+            elif mode == "shuffled":
+                g_obj, tok_obj = self._view_prototypes()
+                perm = self._shuffle_perm(g_obj.shape[0]).to(g_obj.device)
+                g_obj = g_obj[perm]
+                tok_obj = tok_obj[perm]
+                if not getattr(self, "_logged_shuffle", False):
+                    logging.info(f"Shuffled prototype assignment: {perm.tolist()}")
+                    self._logged_shuffle = True
+            elif mode == "wrong":
+                g_obj, tok_obj = self._load_wrong_prototype()
+            elif mode == "generic":
+                g_obj, tok_obj = self._generic_foreground_prototype()
+            else:
+                raise ValueError(f"Unknown prototype_mode {mode}")
+        finally:
+            self.ref_data["grounding_info"] = saved_grounding
+            self.ref_data["last_token"] = saved_last
+
+        g_obj = g_obj.to(self.device)
+        tok_obj = tok_obj.to(self.device)
+        grid_prompt_locations = self.segmentor_model.generate_patch_grid_points(
+            self.descriptor_model.output_spatial_size,
+            self.descriptor_model.patch_size,
+            device=self.device,
+            corners=False,
+        )
+        groups = []
+        # One object per forward. A batch of eight full-resolution scenes
+        # (ITODD is 1280x960, 28 objects) is what exhausted memory.
+        chunk = 1
+        image = batch["image"]
+        for start in range(0, g_obj.shape[0], chunk):
+            g_chunk = g_obj[start : start + chunk]
+            tok_chunk = tok_obj[start : start + chunk]
+            batch_size = g_chunk.shape[0]
+            images = image.expand(batch_size, -1, -1, -1).contiguous()
+            scene_desc = self.descriptor_model.encode_full_size(images, g_info=g_chunk)
+            for b in range(batch_size):
+                sim = self._similarity_map(scene_desc[b], tok_chunk[b])
+                _, locations = self.segmentor_model.sim_2_point_prompts(
+                    scene_obj_sim=sim,
+                    grid_prompt_locations=grid_prompt_locations,
+                    spatial_size=self.descriptor_model.output_spatial_size,
+                    threshold=threshold,
+                )
+                groups.append(locations.detach())
+            del scene_desc, images, g_chunk, tok_chunk
+        locations = self._cap_prompt_groups(groups, max_n=2048)
+        return locations, None
 
     def generate_foreground_prompt_sg(self, batch, threshold=0.4):
         grounding_info = self.ref_data["grounding_info"][:, : self.num_templates]
@@ -1074,8 +1375,9 @@ class prompted_segmentation(Instance_Segmentation_Model):
 
         start_time = time.time()
         self.ref_data["grounding_info"] = BatchedData(None)
+        feat_tag = getattr(self.descriptor_model, "model_name", "dinov2")
         grounding_info_path = osp.join(
-            self.ref_dataset.template_dir, "grounding_info.pth"
+            self._template_cache_dir(), f"grounding_info_{feat_tag}.pth"
         )
 
         # Loading appearance descriptors
@@ -1482,9 +1784,10 @@ class prompted_segmentation_slerp(Instance_Segmentation_Model):
         seg_masks, seg_scores, stability_scores = (
             self.segmentor_model.segment_by_prompt(
                 prompt=point_prompt_scaled,
-                batch_size=64,
+                batch_size=32,
                 score_threshould=0.88,
                 stability_thresh=0.85,
+                nms_iou=0.7,
             )
         )
         if len(seg_masks) == 0:
@@ -1497,12 +1800,12 @@ class prompted_segmentation_slerp(Instance_Segmentation_Model):
         keep_idxs = self.segmentor_model.batched_nms(
             boxes=seg_boxes.float(),
             scores=(seg_scores + stability_scores) / 2,
-            idxs=torch.zeros(len(seg_masks)).to(self.device),  # categories
+            idxs=torch.zeros(len(seg_masks), device=seg_boxes.device),
             iou_threshold=0.7,
         )
-        seg_masks = seg_masks[keep_idxs]
-        seg_scores = seg_scores[keep_idxs]
-        seg_boxes = seg_boxes[keep_idxs]
+        seg_masks = seg_masks[keep_idxs].to(self.device)
+        seg_scores = seg_scores[keep_idxs].to(self.device)
+        seg_boxes = seg_boxes[keep_idxs].to(self.device)
 
         # init detections with masks and boxes
         detections = Detections({"masks": seg_masks.float(), "boxes": seg_boxes})
@@ -1851,7 +2154,10 @@ class prompted_segmentation_slerp(Instance_Segmentation_Model):
 
         start_time = time.time()
         self.ref_data["last_token"] = BatchedData(None)
-        last_token_path = osp.join(self.ref_dataset.template_dir, "last_token.pth")
+        feat_tag = getattr(self.descriptor_model, "model_name", "dinov2")
+        last_token_path = osp.join(
+            self._template_cache_dir(), f"last_token_{feat_tag}.pth"
+        )
 
         # Loading appearance descriptors
         if self.onboarding_config.rendering_type == "pbr":
@@ -1940,8 +2246,9 @@ class prompted_segmentation_slerp(Instance_Segmentation_Model):
 
         start_time = time.time()
         self.ref_data["grounding_info"] = BatchedData(None)
+        feat_tag = getattr(self.descriptor_model, "model_name", "dinov2")
         grounding_info_path = osp.join(
-            self.ref_dataset.template_dir, "grounding_info.pth"
+            self._template_cache_dir(), f"grounding_info_{feat_tag}.pth"
         )
 
         # Loading appearance descriptors
