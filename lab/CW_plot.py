@@ -4,7 +4,7 @@ import numpy as np
 # Importing necessary libraries and preparing the updated plot with transparent dotted gray horizontal lines
 
 # Data and font sizes
-methods = ['SAM6D', 'SAM6D+CW', 'MPG', 'MPG+CW', 'GS', 'GS+CW']
+methods = ['SAM6D', 'SAM6D+CW', 'MPG', 'MPG+CW', 'MPG+SG', 'MPG+SG+CW']
 values = [48.0, 47.8, 48.5, 49.3, 48.4, 49.2]
 text_font_size = 18
 value_font_size = 16
@@ -26,7 +26,7 @@ for y in np.arange(47, 50.1, 0.5):  # Spacing lines every 0.5 units
 plt.xlabel('', fontsize=text_font_size)
 plt.ylabel('Average Precision', fontsize=text_font_size)
 plt.title('Effect of Confidence Weighting (CW) on Methods', fontsize=text_font_size)
-plt.xticks(x, ['SAM6D', 'MPG', 'GS'], fontsize=text_font_size)
+plt.xticks(x, ['SAM6D', 'MPG', 'MPG+SG'], fontsize=text_font_size)
 plt.ylim(47, 50)  # Cropped lower values for emphasis
 
 # Displaying values on top of each bar

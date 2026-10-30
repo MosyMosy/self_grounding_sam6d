@@ -9,9 +9,10 @@ times = [2.556, 2.256, 1.87, 1.369, 0.862, 0.605, 0.432]
 
 
 # Plotting the data with distinct colors for time and ACC, and a marker at the selected threshold (0.6)
-# Define font and axis sizes
-font_size = 18
-axis_size = 14
+# Define font and axis sizes. The figure is included at 0.62\linewidth (= 200.4 pt) of a 323.2 pt text
+# width, i.e. scaled by 200.4/576 = 0.348; these sizes print at ~8.0 pt (labels, title) and ~7.5 pt (ticks).
+font_size = 23
+axis_size = 21.5
 
 # Define colors for each chart and selected threshold
 time_color = "#466eb4"

@@ -56,8 +56,10 @@ for ax, key, ylab in [(ax1, "t", "Latency (ms)"), (ax2, "m", "Memory (MB)")]:
         err = np.array([[b for _, b, _ in s], [c for _, _, c in s]])
         bars = ax.bar(x + off, med, w, color=col, label=lab, yerr=err if key == "t" else None,
                       capsize=2, error_kw=dict(lw=0.8))
-        for xi, m in zip(x + off, med):
-            ax.text(xi, m * 1.02 + 4, f"{m:.0f}", ha="center", va="bottom", fontsize=FS - 3, rotation=90)
+        top = med + err[1] if key == "t" else med  # place value labels above the upper whisker
+        for xi, m, t in zip(x + off, med, top):
+            ax.annotate(f"{m:.0f}", (xi, t), xytext=(0, 3), textcoords="offset points", ha="center", va="bottom",
+                        fontsize=FS - 2, rotation=90)
     ax.set_ylabel(ylab)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)

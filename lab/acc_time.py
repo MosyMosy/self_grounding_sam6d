@@ -2,9 +2,10 @@
 
 Marker area (in pt^2 at the saved figure size) = AREA_PER_AP_PER_S * AP / runtime, i.e. proportional
 to AP per second. Filled markers: timed by us on one NVIDIA RTX A6000 (reproduced SAM6D rows and ours).
-Hollow markers: runtime taken from the original publication. NIDS-Net (pure) is drawn as a square
-because Table 1 lists it with the adaptation-based NIDS-Net variants (CA/WA are not plotted: their
-adaptation time is not reported).
+Hollow markers: runtime taken from the original publication (other GPUs: NIDS-Net RTX A5000).
+Circles: adaptation-free methods (NIDS-Net w/o adapter uses Grounding-DINO proposals).
+Square: NIDS-Net WA, which trains an adapter on the template embeddings before inference (frozen backbone);
+its published runtime (0.48 s, Table XIII of the NIDS-Net arXiv version) excludes that training.
 
 Usage: python Code/lab/acc_time.py   (writes acc_time.pdf next to main.tex)
 """
@@ -23,10 +24,11 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 POINTS = [
     ("ZeroPose", 36.5, 3.82, False, "o", (0, 9), "center"),
     ("CNOS$^f$", 41.2, 0.22, False, "o", (10, -2), "left"),
-    ("CNOS", 40.4, 1.85, False, "o", (0, -8), "center"),
+    ("CNOS", 40.4, 1.85, False, "o", (0, 8), "center"),
     ("SAM6D$^f$", 44.8, 0.21, True, "o", (13, -3), "left"),
     ("SAM6D", 48.0, 2.32, True, "o", (0, 10), "center"),
-    ("NIDS-Net (pure)", 44.8, 0.49, False, "s", (4, -10), "left"),
+    ("NIDS-Net", 44.8, 0.49, False, "o", (0, -11), "center"),
+    ("NIDS-Net WA", 48.6, 0.48, False, "s", (0, -11), "center"),
     ("Ours (MPG+SG+CW)", 49.2, 0.77, True, "o", (0, 9), "center"),
 ]
 # Okabe-Ito colour-blind-safe palette
@@ -36,7 +38,8 @@ COLORS = {
     "CNOS": "#E69F00",
     "SAM6D$^f$": "#0072B2",
     "SAM6D": "#0072B2",
-    "NIDS-Net (pure)": "#CC79A7",
+    "NIDS-Net": "#CC79A7",
+    "NIDS-Net WA": "#CC79A7",
     "Ours (MPG+SG+CW)": "#D55E00",
 }
 AREA_PER_AP_PER_S = 2.0  # pt^2 per (AP point / s)
@@ -65,7 +68,7 @@ ax.text(np.sqrt(ours[2] * sam[2]), sam[1] - 0.35, f"{sam[2] / ours[2]:.1f}$\\tim
         fontsize=FS - 1, color=col)
 ax.annotate("", xy=(ours[2], sam[1]), xytext=(ours[2], ours[1]),
             arrowprops=dict(arrowstyle="<->", color=col, lw=1.3), zorder=2)
-ax.text(ours[2] / 1.07, (sam[1] + ours[1]) / 2, f"+{ours[1] - sam[1]:.1f} AP", ha="right", va="center",
+ax.text(ours[2] * 1.07, sam[1] + 0.2, f"+{ours[1] - sam[1]:.1f} AP", ha="left", va="bottom",
         fontsize=FS - 1, color=col)
 
 ax.set_xlabel("Runtime per image (s, log scale)")
@@ -73,8 +76,8 @@ ax.set_ylabel("Mean AP (7 BOP datasets)")
 ax.set_xticks([0.2, 0.5, 1, 2, 4])
 ax.set_xticklabels(["0.2", "0.5", "1", "2", "4"])
 ax.set_xlim(0.14, 6.0)
-ax.set_ylim(35, 51.8)
-ax.set_yticks([36, 40, 44, 48])
+ax.set_ylim(35, 52.5)
+ax.set_yticks([36, 40, 44, 48, 52])
 ax.grid(color="0.8", linestyle="--", linewidth=0.6, zorder=0)
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
@@ -83,7 +86,7 @@ ax.spines["right"].set_visible(False)
 h_src = [
     Line2D([], [], marker="o", ls="", ms=8, mfc="0.35", mec="0.35", label="timed on our A6000"),
     Line2D([], [], marker="o", ls="", ms=8, mfc="white", mec="0.35", mew=1.6, label="published runtime"),
-    Line2D([], [], marker="s", ls="", ms=8, mfc="white", mec="0.35", mew=1.6, label="adaptation group"),
+    Line2D([], [], marker="s", ls="", ms=8, mfc="white", mec="0.35", mew=1.6, label="adapter trained on templates"),
 ]
 leg1 = ax.legend(handles=h_src, loc="lower left", fontsize=FS - 2, frameon=True, framealpha=0.95,
                  handletextpad=0.3, borderpad=0.4, labelspacing=0.3)

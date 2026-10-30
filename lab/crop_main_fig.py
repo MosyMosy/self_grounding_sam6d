@@ -1,7 +1,8 @@
 """Cut Main_fig.pdf (vector export of the pipeline drawing) into three vector panels.
 
-Writes main_fig_a.pdf, main_fig_b.pdf (panel b + legend) and main_fig_c.pdf next to main.tex.
-The embedded panel letters (black discs "a", "b", "C") are covered by a rectangle in the
+Reads Main_fig_fixed.pdf (output of Code/lab/fix_main_fig_text.py: enlarged labels, panel letters
+removed). Writes main_fig_a.pdf, main_fig_b.pdf (panel b + legend) and main_fig_c.pdf next to main.tex.
+The letter text is removed upstream; the remaining black discs of the panel letters are covered by a rectangle in the
 panel background colour (RGB 239,239,239), because the subfigure captions already provide (a)-(c).
 All coordinates are PDF points of Main_fig.pdf (2113 x 782 pt, origin bottom-left), measured
 from a 72-dpi rasterisation (1 px = 1 pt).
@@ -14,7 +15,7 @@ import subprocess
 import tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SRC = os.path.join(ROOT, "Main_fig.pdf")
+SRC = os.path.join(ROOT, "Main_fig_fixed.pdf")  # text enlarged by fix_main_fig_text.py
 W, H = 2113, 782
 
 # name: (x0, y0, x1, y1) crop box, and list of (x0, y0, x1, y1) boxes to blank
