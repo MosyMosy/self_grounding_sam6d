@@ -80,7 +80,7 @@ Pattern Recognition revision (PR-D-26-00740, 2026), branch `revision-pr-2026`.
   numpy 2.0.2, pycocotools 2.0.11, fp32. xFormers was **not** installed: `model/DinoV2_modified/layers/attention.py`
   falls back to `torch.nn.functional.scaled_dot_product_attention`. `environment.yml` still lists the original
   setup (PyTorch 2.5.1 / CUDA 11.8 + xFormers).
-- Main BOP tables (Tables 1-3) and their runtimes: one NVIDIA RTX A6000, environment of `environment.yml`.
+- Main BOP tables (Tables 1-3) and their runtimes: one NVIDIA RTX A6000; the exact package versions of those runs were not recorded (`environment.yml` is the environment file of that code version).
 - Figure scripts: CPU only (matplotlib; PyMuPDF for the Fig. 3 scripts).
 
 Set the data root and interpreter before running the shell scripts (no absolute paths are hard-coded):
@@ -97,9 +97,11 @@ export PY=python
 
 | Paper item | Command | Output |
 |---|---|---|
-| Tables 1-3 (`tab:bop_seg`, `tab:bop_pos`, `tab:bop_det`), Table B.1 (`tab:all_details_seg`) | the `run_inference.py` loops in "Evaluation on BOP Datasets" above (SAM6D rows: `prompt_mode=grid`; SAM6D^f: `model=ISM_fastsam`, see `exp.sh`); scores from the BOP server | `log/<name_exp>/result_<dataset>.json` |
-| Table 4 (`tab:controls`) pooled/per-object/wrong/generic/ViT-B rows, Table B.2 (`tab:controls_ci`) | `bash lab/run_revision_experiments.sh` (inference + `lab/eval_bop_ap.py --bootstrap 1000`), then per dataset `$PY lab/paired_bootstrap.py --dataset <ds> --root $PRISMA_BOP_ROOT/BOP --variant pooled=log/rev_pooled_r1/result_<ds>.json --variant per_object=... --pair per_object-pooled ... --bootstrap 1000 --seed 0 --out <dir>/<ds>.json` | `log/revision_metrics/<exp>_<ds>.json`, `<dir>/<ds>.json` |
-| Table 4 present/absent rows (pending) | `bash lab/run_revision2.sh 2 2`; wrong-dataset Delta4: `$PY lab/wrong_dataset_delta4.py results/rev3/wrong_paired` | `results/rev3/paired/`, `results/rev3/summary.{txt,json}` |
+| Table 1 (`tab:bop_seg`), Table B.1 (`tab:all_details_seg`) | the `run_inference.py` loops in "Evaluation on BOP Datasets" above (SAM6D rows: `prompt_mode=grid`; SAM6D^f: `model=ISM_fastsam`, see `exp.sh`); AP from the BOP server | `log/<name_exp>/result_<dataset>.json` |
+| Table 3 (`tab:bop_det`) | same predictions; boxes are derived from the masks; `lab/to_detection.py` strips the masks for the detection upload (edit `json_directory` in the script) | detection JSONs next to the inputs |
+| Table 2 (`tab:bop_pos`) | masks of Table 1 passed to the pose estimators named in the table; the pose stage is not part of this repository | - |
+| Table 4 (`tab:controls`) pooled/per-object/wrong/generic/ViT-B rows, Table B.2 (`tab:controls_ci`) | `bash lab/run_revision_experiments.sh` (inference + `lab/eval_bop_ap.py --bootstrap 1000`), then for each `<ds>` in `lmo tless tudl icbin itodd ycbv`: `$PY lab/paired_bootstrap.py --dataset <ds> --root $PRISMA_BOP_ROOT/BOP --variant pooled=log/rev_pooled_r1/result_<ds>.json --variant per_object=log/rev_per_object/result_<ds>.json --variant shuffled=log/rev_shuffled/result_<ds>.json --variant wrong=log/rev_wrong/result_<ds>.json --variant generic=log/rev_generic/result_<ds>.json --variant vitb=log/rev_vitb/result_<ds>.json --pair per_object-pooled --pair shuffled-pooled --pair wrong-pooled --pair generic-pooled --pair vitb-pooled --pair shuffled-per_object --bootstrap 1000 --seed 0 --out results/controls_paired/<ds>.json` | `log/revision_metrics/<exp>_<ds>.json`, `results/controls_paired/<ds>.json` |
+| Table 4 present/absent rows (pending) | `bash lab/run_revision2.sh 2 2` (auxiliary, not yet used in the paper: `lab/wrong_dataset_delta4.py <dir>` averages paired wrong/absent/full differences from `paired_bootstrap.py` outputs) | `results/rev3/paired/`, `results/rev3/summary.{txt,json}` |
 | Level-0 ablation SAM6D / MPG / MPG+SG / full | `bash lab/run_revision2.sh 1 1` (per-object rerun: `3 3`) | `results/rev3/summary.{txt,json}` |
 | Table 5 (`tab:pyrender_main`, pending) | `bash lab/run_revision2.sh 4 5` | `results/rev2/summary.{txt,json}` |
 | HB scores (all revision tables) | `bash lab/run_revision2.sh 6 6`, (HB prediction export for the first-round controls: `bash lab/fill_hb_results.sh`); upload to the BOP server | `log/<exp>/*_hb-test-primesense.json` |
@@ -111,7 +113,9 @@ export PY=python
 ### Figures
 
 The figure scripts below (except the two noted) write their PDF to the parent directory of the repository
-(the manuscript folder: `ROOT = lab/../..`). Run them from the repository root.
+(the manuscript folder: `ROOT = lab/../..`). Run them from the repository root. Except Fig. 5 and Fig. 7a, the plotted
+values are typed into the scripts from the paper's runs (threshold and view-count sweeps, CW ablation, stage timings);
+the sweep runs themselves are the `run_inference.py` commands above with the corresponding config value changed.
 
 | Figure | Command | Output |
 |---|---|---|
