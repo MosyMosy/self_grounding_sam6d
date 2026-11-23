@@ -27,7 +27,7 @@ POINTS = [
     ("CNOS", 40.4, 1.85, False, "o", (0, 8), "center"),
     ("SAM6D$^f$", 44.8, 0.21, True, "o", (13, -3), "left"),
     ("SAM6D", 48.0, 2.32, True, "o", (0, 10), "center"),
-    ("NIDS-Net", 44.8, 0.49, False, "o", (0, -11), "center"),
+    ("NIDS-Net", 44.8, 0.49, False, "o", (12, -3), "left"),  # right of marker: clear of the SAM6D$^f$ label
     ("NIDS-Net WA", 48.6, 0.48, False, "s", (0, -11), "center"),
     ("Ours (MPG+SG+CW)", 49.2, 0.77, True, "o", (0, 9), "center"),
 ]

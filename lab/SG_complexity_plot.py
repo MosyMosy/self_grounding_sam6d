@@ -2,9 +2,10 @@
 
 Data: Code/model_performance.tsv, written by Code/lab/SG_complexity.py (input 10x3x224x224, ten warm-up
 passes, then one timed pass; the whole measurement is repeated ten times per model).
-Bars show the median over the ten repetitions and whiskers the inter-quartile range. The median is used
-because two repetitions contain a single cold-start outlier (ViT-S 595 ms, ViT-B+SG 632 ms) that
-dominates the mean. Parameter counts are the ptflops counts logged in the same file.
+Measured 2026-11-21 on an NVIDIA GeForce RTX 5090 (PyTorch 2.8.0+cu128, fp32); the earlier 2025-06 data
+(GPU not recorded) is kept in Code/model_performance_2025-06_unknown_gpu.tsv.
+Bars show the median over the ten repetitions and whiskers the inter-quartile range (the median is
+robust to single cold-start outliers). Parameter counts are the ptflops counts logged in the same file.
 
 Usage: python Code/lab/SG_complexity_plot.py   (writes inference_memory_comparison.pdf next to main.tex)
 """
@@ -65,7 +66,7 @@ for ax, key, ylab in [(ax1, "t", "Latency (ms)"), (ax2, "m", "Memory (MB)")]:
     ax.spines["right"].set_visible(False)
     ax.yaxis.grid(True, linestyle="--", color="0.8", lw=0.6)
     ax.set_axisbelow(True)
-ax1.set_ylim(0, 400)
+ax1.set_ylim(0, 175)
 ax2.set_ylim(0, 205)
 ax1.legend(loc="upper left", fontsize=FS - 2, frameon=False, handlelength=1.2)
 ax2.set_xticks(x)

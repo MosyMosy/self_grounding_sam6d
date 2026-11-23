@@ -11,11 +11,21 @@ Steps
    entries keep their original left edge), at the size given in LABELS.  Panel letters a/b/C are
    not re-inserted (the paper's subcaptions provide (a)-(c)).
 3. The equation images of panel (c) (V/K/Q, QGroup) are enlarged about their centres by editing
-   the cm matrix of their content-stream block (the Atten+- images cannot grow: they already
-   fill the space between the two bracket images).
+   the cm matrix of their content-stream block.
+4. Equation images that print below 7 pt are removed from the content stream (identified by position,
+   because the same image is reused in several panels) and replaced by vector LaTeX snippets
+   (pdflatex standalone, placed with show_pdf_page) at a known size: Atten_+-(Q,K,V) in the SG layer
+   becomes A^i_+ / A^i_- (the symbols of Eqs. (sg_attn) in the text; the two full formulas printed at
+   5.0-5.3 pt and cannot grow between the brackets), F_S^{i-1}, F_S^{i+1} (6.0 pt) and Sim (5.7 pt in c,
+   6.9 pt in b) are re-set larger.
+5. Three shapes of panel (a) are redrawn slightly larger so that their labels fit at >= 7 pt:
+   the SAM decoder trapezoid, the DINOv2 trapezoid and the Labeling & Scoring box (same colours and
+   stroke; the DINOv2 -> Labeling arrowhead and the decoder input ports are redrawn at the new edges).
+   In panel (c) the shaft of the Sim -> tau_+ arrow is shortened by 5 pt to make room for "Sim".
 
-Printed scales (see crop_main_fig.py and main.tex widths): panels a and c x0.246, panel b x0.298.
-Minimum Drawings-space sizes for >= 7.5 pt print: 31 pt (a, c), 25 pt (b).
+Printed scales (see crop_main_fig.py; \textwidth = 324.36 pt): panels a and c x0.2457 (1320 pt wide at
+\linewidth), panel b x0.298 (784 pt at 0.72\linewidth).
+Minimum Drawings-space sizes for >= 7 pt print: 28.7 pt (a, c; measured scale 0.2449 in main.pdf), 23.5 pt (b).
 
 Usage: <python with PyMuPDF> Code/lab/fix_main_fig_text.py
 """
@@ -41,25 +51,30 @@ LABELS = [
     # ---------------- panel a (scale 0.246, min 31) ----------------
     dict(src=["MISUO Pipeline@234"], lines=["MISUO Pipeline"], size=31, w="bold", anchor="l"),
     dict(src=[" SAM"], lines=["SAM"], size=31, w="reg", anchor="c"),
-    dict(src=["Encoder"], lines=["Encoder"], size=24, w="reg", anchor="c", rot=-90, center=(339.0, 186.0)),   # trapezoid limits
-    dict(src=["Decoder"], lines=["Decoder"], size=22, w="reg", anchor="c", rot=90, center=(486.0, 185.5)),    # trapezoid limits
-    dict(src=["Masks"], lines=["Masks"], size=23.5, w="reg", anchor="c", center=(549.5, 130.0)),  # SAM box edge / arrow
+    # Encoder: 28.7 pt fits along the tall (left) side of the encoder trapezoid
+    dict(src=["Encoder"], lines=["Encoder"], size=28.7, w="reg", anchor="c", rot=-90, center=(332.5, 186.0)),
+    # Decoder: inside the widened decoder trapezoid (REDRAW below)
+    dict(src=["Decoder"], lines=["Decoder"], size=28.7, w="reg", anchor="c", rot=90, center=(487.5, 186.0)),
+    # Masks: no room at 28.7 pt between the SAM box and the confidence arrow; moved above the crop icon,
+    # between the confidence product and the mask stack
+    dict(src=["Masks"], lines=["Masks"], size=28.7, w="reg", anchor="c", center=(650.0, 146.0)),
     # moved just right of the vertical confidence arrow (no room left of it at >= 26 pt)
     dict(src=["Confidence", "Score"], lines=["Confidence", "Score"], size=31, w="reg", anchor="c",
          center=(694.0, 268.0)),
     dict(src=["Prompt@295"], lines=["Prompt"], size=31, w="reg", anchor="c", center=(327.0, 292.5)),
     dict(src=["Semantic to Instance ", "Segmentation"], lines=["Semantic to Instance", "Segmentation"],
          size=29, w="reg", anchor="c", center=(977.5, 107.0), pitch=1.08),
-    dict(src=["DINOv2@875"], lines=["DINOv2"], size=24, w="reg", anchor="c", center=(910.0, 186.0)),
-    dict(src=["Labeling ", "&", "Scoring"], lines=["Labeling", "&", "Scoring"], size=22, w="reg",
-         anchor="c", center=(1048.5, 186.0), pitch=1.12),
+    # DINOv2 and Labeling & Scoring: inside the enlarged trapezoid / box (REDRAW below)
+    dict(src=["DINOv2@875"], lines=["DINOv2"], size=28.7, w="reg", anchor="c", center=(912.0, 186.0)),
+    dict(src=["Labeling ", "&", "Scoring"], lines=["Labeling", "&", "Scoring"], size=28.7, w="reg",
+         anchor="c", center=(1051.5, 183.0), pitch=0.98),
     dict(src=["a"], lines=[]),
     # ---------------- panel c (scale 0.246, min 31) ----------------
     dict(src=["MPG + SG"], lines=["MPG + SG"], size=31, w="bold", anchor="l"),
     dict(src=["DINOv2@118"], lines=["DINOv2"], size=29, w="reg", anchor="c", center=(153.5, 608.5)),  # band width
     dict(src=["Prompt@434"], lines=["Prompt"], size=31, w="reg", anchor="cb"),
     dict(src=["SG Attention layer"], lines=["SG Attention Layer"], size=31, w="bold", anchor="l"),
-    dict(src=[","], lines=[","], size=37, w="reg", anchor="keep"),  # separator between the Atten terms
+    dict(src=[","], lines=[]),  # separator between the Atten terms: now set with the A^i_+ snippet
     dict(src=["C"], lines=[]),
     # ---------------- panel b (scale 0.298, min 25) ----------------
     # legend entries: 24 pt (7.2 pt printed) -- at 25 pt 'False Positive Prompt' runs into the next icon
@@ -81,6 +96,130 @@ LABELS = [
 
 # Equation images of panel (c): content-stream name -> scale about the centre of its clip box
 IMAGE_SCALE = {"Image9": 1.15, "Image10": 1.15, "Image11": 1.15, "Image20": 1.12}
+
+# Equation images removed and replaced by vector LaTeX snippets, identified by their bbox in Main_fig.pdf
+# (the same image object is reused in several panels, so they are matched by position, not by name).
+REMOVE_IMAGES = {
+    "Atten+": (889, 570, 1118, 598),
+    "Atten-": (889, 620, 1117, 647),
+    "F_S^{i-1}": (627, 569, 679, 603),
+    "F_S^{i+1}": (1262, 569, 1314, 602),
+    "Sim (c)": (236, 597, 273, 614),
+    "Sim (b)": (1621, 389, 1658, 406),
+}
+# snippet, font size in Drawings points, placement: ("c", cx, cy) centre of the TeX box, or ("lb", x0, y1)
+# left/bottom of the TeX box.  Printed size = size x 0.2457 (a, c) or x 0.298 (b).
+MATH = [
+    # A^i_+ and A^i_- under the Q/K/V arrows (centre x 1029), the list comma set with A^i_+
+    (r"$A^{i}_{+},$", 34.0, ("c", 1033.7, 583.5)),       # 8.4 pt printed (scripts 5.9 pt)
+    (r"$A^{i}_{-}$", 34.0, ("c", 1029.0, 634.5)),
+    (r"$F^{i-1}_{S}$", 29.0, ("lb", 626.0, 604.0)),      # 7.1 pt; between the separator and the branch line
+    (r"$F^{i+1}_{S}$", 28.7, ("lb", 1258.5, 604.0)),     # 7.0 pt; between the layer box and the outer border
+    (r"$\mathrm{Sim}$", 28.7, ("c", 257.5, 607.0)),      # 7.0 pt
+    (r"$\mathrm{Sim}$", 24.0, ("c", 1639.2, 397.7)),     # 7.2 pt (panel b)
+]
+SNIP_TEX = r"""\documentclass[border=0pt,multi=snip]{standalone}
+\usepackage{amsmath}
+\newenvironment{snip}{\ignorespaces}{\ignorespacesafterend}
+\begin{document}
+%s
+\end{document}
+"""
+
+# Redrawn shapes of panel (a) (Drawings points, origin top-left).  Colours/stroke from Main_fig.pdf.
+DEC_FILL = (0.43529412, 0.18823530, 0.36078432)
+DINO_FILL = (0.54509807, 0.68235296, 0.92156863)
+LAB_FILL = (0.21568628, 0.34117648, 0.56470591)
+MPG_GREEN = (0x93 / 255, 0xC4 / 255, 0x7D / 255)
+REDRAW = [
+    # decoder trapezoid: was x 468-500 (left side y 147-224, right side 126-246)
+    ("poly", [(462, 131), (510, 124), (510, 248), (462, 241)], DEC_FILL),
+    ("port", (462.0, 160.4)), ("port", (462.0, 210.3)),
+    # DINOv2 trapezoid: was x 862-959
+    ("poly", [(858, 125.5), (966, 150.0), (966, 221.0), (858, 245.6)], DINO_FILL),
+    # Labeling & Scoring box: was 1000-1097 x 146-225 (corner radius 8.9)
+    ("rbox", (985, 139, 1118, 228), LAB_FILL),
+    # arrowhead DINOv2 -> Labeling at the new box edge (old head at x 986-996 is now under the box)
+    ("head", [(975.0, 182.2), (985.0, 185.9), (975.0, 189.6)]),
+    # panel c: shorten the shaft of the Sim -> tau_+ arrow (was x 277.0-286.4 at y 607.9)
+    ("cover", (276.3, 606.6, 281.5, 609.3), MPG_GREEN),
+]
+
+
+def remove_images(doc, page):
+    """Drop the Do operator of the image occurrences listed in REMOVE_IMAGES (content order = image order)."""
+    info = page.get_image_info(xrefs=True)
+    xref = page.get_contents()[0]
+    c = doc.xref_stream(xref).decode("latin1")
+    dos = list(re.finditer(r"/(\w+)\nDo\n", c))
+    if len(dos) != len(info):
+        sys.exit("image/Do count mismatch: %d vs %d" % (len(dos), len(info)))
+    drop = []
+    for key, box in REMOVE_IMAGES.items():
+        hit = [k for k, im in enumerate(info)
+               if all(abs(a - b) < 2 for a, b in zip(im["bbox"], box))]
+        if len(hit) != 1:
+            sys.exit("image %s: %d matches" % (key, len(hit)))
+        drop.append(hit[0])
+        print("removed image", key, "(%s)" % dos[hit[0]].group(1))
+    for k in sorted(drop, reverse=True):
+        m = dos[k]
+        c = c[:m.start()] + c[m.end():]
+    doc.update_stream(xref, c.encode("latin1"))
+
+
+def typeset_snippets():
+    import shutil
+    import subprocess
+    import tempfile
+    tmp = tempfile.mkdtemp()
+    body = "\n".join(r"\begin{snip}%s\end{snip}" % t for t, _, _ in MATH)
+    with open(os.path.join(tmp, "snip.tex"), "w") as f:
+        f.write(SNIP_TEX % body)
+    subprocess.run(["pdflatex", "-interaction=nonstopmode", "snip.tex"], cwd=tmp, check=True,
+                   stdout=subprocess.DEVNULL)
+    out = pymupdf.open(os.path.join(tmp, "snip.pdf"))
+    shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
+def place_snippets(page, snip):
+    rows = []
+    for k, (tex, size, place) in enumerate(MATH):
+        r = snip[k].rect
+        s = size / 10.0          # snippets are set at 10 pt
+        w, h = r.width * s, r.height * s
+        if place[0] == "c":
+            x0, y0 = place[1] - w / 2, place[2] - h / 2
+        else:
+            x0, y0 = place[1], place[2] - h
+        rect = pymupdf.Rect(x0, y0, x0 + w, y0 + h)
+        page.show_pdf_page(rect, snip, k)
+        rows.append((tex, size, rect))
+    return rows
+
+
+def redraw_shapes(page):
+    for item in REDRAW:
+        kind = item[0]
+        sh = page.new_shape()
+        if kind == "poly":
+            sh.draw_polyline(item[1] + [item[1][0]])
+            sh.finish(color=(0, 0, 0), fill=item[2], width=0.75, closePath=True)
+        elif kind == "port":
+            sh.draw_circle(item[1], 1.2)
+            sh.finish(color=(0, 0, 0), fill=DEC_FILL, width=0.75)
+        elif kind == "rbox":
+            x0, y0, x1, y1 = item[1]
+            sh.draw_rect(pymupdf.Rect(item[1]), radius=8.9 / min(x1 - x0, y1 - y0))
+            sh.finish(color=(0, 0, 0), fill=item[2], width=0.75)
+        elif kind == "head":
+            sh.draw_polyline(item[1] + [item[1][0]])
+            sh.finish(color=(0, 0, 0), fill=(0, 0, 0), width=0.75, closePath=True)
+        elif kind == "cover":
+            sh.draw_rect(pymupdf.Rect(item[1]))
+            sh.finish(color=None, fill=item[2], width=0)
+        sh.commit()
 
 
 def spans(page):
@@ -130,11 +269,14 @@ def main():
         srcs = [match(sp, k) for k in lab["src"]]
         jobs.append((lab, srcs))
     scale_images(doc, page)
+    remove_images(doc, page)
+    snip = typeset_snippets()
     for s in sp:
         page.add_redact_annot(s["bbox"])
     page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE,
                           graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
                           text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+    redraw_shapes(page)
     fonts = {k: pymupdf.Font(fontfile=v) for k, v in FONTS.items()}
     for k, v in FONTS.items():
         page.insert_font(fontname="LS" + k, fontfile=v)
@@ -180,6 +322,8 @@ def main():
             x0 = box.x0 + lab.get("dx", 0) if lab["anchor"] == "l" else cx - w / 2
             page.insert_text((x0, base), t, fontsize=size, fontname=fname, color=color)
             report.append((t, size, pymupdf.Rect(x0, base - ASC * size, x0 + w, base + (1 - ASC) * size)))
+    for t, size, r in place_snippets(page, snip):
+        report.append((t, size, r))
     doc.save(DST, garbage=3, deflate=True)
     for t, s, r in report:
         print("%-22s %5.1f pt  bbox=(%.0f,%.0f,%.0f,%.0f)" % (t, s, r.x0, r.y0, r.x1, r.y1))

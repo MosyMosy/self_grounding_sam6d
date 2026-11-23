@@ -72,7 +72,7 @@ if dataset_name not in OBJ_IDS:
 
 
 detection_path = "log/self_grounding_CW/"
-data_path = "/export/datasets/public/3d/BOP"
+data_path = os.environ.get("PRISMA_BOP_ROOT", "./data/prisma_bop") + "/BOP"
 dataset_path = os.path.join(data_path, dataset_name)
 test_dir = "test"
 

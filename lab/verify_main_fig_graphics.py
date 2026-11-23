@@ -1,4 +1,5 @@
-"""Check that Main_fig_fixed.pdf differs from Main_fig.pdf only inside text boxes and the enlarged equation images.
+"""Check that Main_fig_fixed.pdf differs from Main_fig.pdf only inside text boxes, the enlarged/replaced equation
+images and the shapes redrawn on purpose (REDRAW in fix_main_fig_text.py).
 
 Usage: <python with PyMuPDF+numpy> Code/lab/verify_main_fig_graphics.py
 """
@@ -33,6 +34,14 @@ for pg in (a, b):
                 for s in ln["spans"]:
                     mark(s["bbox"])
 for r in [(726, 500, 778, 672), (774, 520, 852, 698)]:  # V/K/Q and QGroup images (enlarged on purpose)
+    mark(r)
+# replaced equation images (removed images and their LaTeX replacements)
+for r in [(889, 560, 1118, 657), (624, 566, 690, 606), (1256, 566, 1320, 606), (230, 595, 282, 619),
+          (1617, 387, 1661, 408)]:
+    mark(r)
+# redrawn panel-(a) shapes: decoder trapezoid, DINOv2 trapezoid, Labeling & Scoring box + arrowhead,
+# and the shortened Sim -> tau_+ arrow shaft in panel (c)
+for r in [(460, 122, 512, 250), (856, 124, 968, 247), (973, 137, 1120, 230), (275, 605, 283, 611)]:
     mark(r)
 d = np.abs(A - B).max(2)
 bad = (d > 8) & ~m
