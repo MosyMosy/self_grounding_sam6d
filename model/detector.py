@@ -642,6 +642,10 @@ class Instance_Segmentation_Model(pl.LightningModule):
             save_json(ids_path, self.prototype_ids_log)
             logging.info(f"Saved prompt object ids to {ids_path}")
         # save log
+        if getattr(self, "peak_mem_log", None):
+            with open(f"{self.log_dir}/{self.name_prediction_file}_peakmem.tsv", "w") as f:
+                f.write("scene_id\tframe_id\truntime_s\tpeak_mb\tn_prompts\tn_proposals\tn_detections\n")
+                for row in self.peak_mem_log: f.write("\t".join(str(v) for v in row) + "\n")
         log_path = f"{self.log_dir}/{self.name_prediction_file}_time.txt"
         with open(log_path, "w") as f:
             f.write(
@@ -742,6 +746,8 @@ class prompted_segmentation(Instance_Segmentation_Model):
             )
 
         assert batch["image"].shape[0] == 1, "Batch size must be 1"
+        if os.environ.get("PRISMA_PEAK_MEM") == "1":
+            torch.cuda.synchronize(); torch.cuda.reset_peak_memory_stats()
 
         proposal_stage_start_time = time.time()
 
@@ -815,6 +821,7 @@ class prompted_segmentation(Instance_Segmentation_Model):
                 # max_size=detector.input_size,
             )
         )
+        self._n_prompts = len(point_prompt_scaled)
         _ = self.segmentor_model.encode_image(
             test_image_sized,
             original_image_size=batch["image"][0].shape[-2:],
@@ -851,6 +858,7 @@ class prompted_segmentation(Instance_Segmentation_Model):
         detections.remove_very_small_detections(
             config=self.post_processing_config.mask_post_processing
         )
+        self._n_proposals = len(detections)
 
         # compute semantic descriptors and appearance descriptors for query proposals
         try:
@@ -963,6 +971,10 @@ class prompted_segmentation(Instance_Segmentation_Model):
         )
         for res in coco_result:
             self.final_results.append(res)
+        if os.environ.get("PRISMA_PEAK_MEM") == "1":
+            torch.cuda.synchronize()
+            if not hasattr(self, 'peak_mem_log'): self.peak_mem_log = []
+            self.peak_mem_log.append([int(scene_id), int(frame_id), runtime, torch.cuda.max_memory_allocated() / 2**20, getattr(self, '_n_prompts', -1), getattr(self, '_n_proposals', -1), len(detections)])
         return 0
 
     def compute_appearance_score(

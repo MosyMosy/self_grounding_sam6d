@@ -23,20 +23,20 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # Mean AP and time columns of Table tab:bop_seg.
 POINTS = [
     ("ZeroPose", 36.5, 3.82, False, "o", (0, 9), "center"),
-    ("CNOS$^f$", 41.2, 0.22, False, "o", (10, -2), "left"),
+    ("CNOS$^{\mathrm{f}}$", 41.2, 0.22, False, "o", (10, -2), "left"),
     ("CNOS", 40.4, 1.85, False, "o", (0, 8), "center"),
-    ("SAM6D$^f$", 44.8, 0.21, True, "o", (13, -3), "left"),
+    ("SAM6D$^{\mathrm{f}}$", 44.8, 0.21, True, "o", (13, -3), "left"),
     ("SAM6D", 48.0, 2.32, True, "o", (0, 10), "center"),
-    ("NIDS-Net", 44.8, 0.49, False, "o", (12, -3), "left"),  # right of marker: clear of the SAM6D$^f$ label
+    ("NIDS-Net", 44.8, 0.49, False, "o", (12, -3), "left"),  # right of marker: clear of the SAM6D$^{\mathrm{f}}$ label
     ("NIDS-Net WA", 48.6, 0.48, False, "s", (0, -11), "center"),
     ("Ours (MPG+SG+CW)", 49.2, 0.77, True, "o", (0, 9), "center"),
 ]
 # Okabe-Ito colour-blind-safe palette
 COLORS = {
     "ZeroPose": "#999999",
-    "CNOS$^f$": "#E69F00",
+    "CNOS$^{\mathrm{f}}$": "#E69F00",
     "CNOS": "#E69F00",
-    "SAM6D$^f$": "#0072B2",
+    "SAM6D$^{\mathrm{f}}$": "#0072B2",
     "SAM6D": "#0072B2",
     "NIDS-Net": "#CC79A7",
     "NIDS-Net WA": "#CC79A7",
@@ -66,9 +66,11 @@ ax.annotate("", xy=(ours[2], sam[1]), xytext=(sam[2], sam[1]),
             arrowprops=dict(arrowstyle="<->", color=col, lw=1.3), zorder=2)
 ax.text(np.sqrt(ours[2] * sam[2]), sam[1] - 0.35, f"{sam[2] / ours[2]:.1f}$\\times$ faster", ha="center", va="top",
         fontsize=FS - 1, color=col)
+# vertical arrow starts below the marker of ours (radius ~6 pt), thin heads so the 1.2-AP span stays legible
 ax.annotate("", xy=(ours[2], sam[1]), xytext=(ours[2], ours[1]),
-            arrowprops=dict(arrowstyle="<->", color=col, lw=1.3), zorder=2)
-ax.text(ours[2] * 1.07, sam[1] + 0.2, f"+{ours[1] - sam[1]:.1f} AP", ha="left", va="bottom",
+            arrowprops=dict(arrowstyle="<|-|>,head_length=0.25,head_width=0.15", color=col, lw=1.0,
+                            shrinkA=4, shrinkB=0.5), zorder=2)
+ax.text(ours[2] * 1.12, sam[1] + 0.25, f"+{ours[1] - sam[1]:.1f} AP", ha="left", va="bottom",
         fontsize=FS - 1, color=col)
 
 ax.set_xlabel("Runtime per image (s, log scale)")

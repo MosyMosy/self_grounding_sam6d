@@ -4,8 +4,9 @@ SG runs once per test image, on the scene resized to 532x714 (38x51 patch tokens
 pooled grounding information of the dataset's templates (detector.generate_foreground_prompt_sg). This
 script measures exactly that call, DINOv2Descriptor.encode_full_size(image, g_info), with SG on
 (g_info = pooled grounding of the 42 level-0 Pyrender templates, tau_G = sg_thresh) and SG off
-(g_info = None, same model, same xFormers attention kernel), so the two arms differ only in the token
-grouping. Real DINOv2 weights, real test images (first N images of the BOP test split list).
+(g_info = None, same model, same attention kernel: xFormers if installed, else torch scaled_dot_product_attention,
+as in the round-20 runs), so the two arms differ only in the token
+grouping. Real DINOv2 weights, real test images (N images evenly spaced over the sorted BOP test split list).
 
 Per image and arm: wall-clock latency of one call (CUDA-synchronised) and peak memory allocated during
 the call above the memory allocated before it (torch.cuda.max_memory_allocated after

@@ -1,4 +1,7 @@
-"""Fig. SG_time_memory: forward latency and peak forward memory of DINOv2 with and without SG attention.
+"""SUPERSEDED (round 20): Fig. 7a is now drawn by Code/lab/SG_scene_plot.py from the scene-level benchmark.
+This script is kept for the record and writes inference_memory_comparison_224x224.pdf, not the paper figure.
+
+Former Fig. SG_time_memory: forward latency and peak forward memory of DINOv2 with and without SG attention.
 
 Data: Code/model_performance.tsv, written by Code/lab/SG_complexity.py (input 10x3x224x224, ten warm-up
 passes, then one timed pass; the whole measurement is repeated ten times per model).
@@ -73,7 +76,7 @@ ax2.set_xticks(x)
 ax2.set_xticklabels(labels)
 fig.align_ylabels((ax1, ax2))
 fig.tight_layout(pad=0.3, h_pad=0.6)
-fig.savefig(os.path.join(ROOT, "inference_memory_comparison.pdf"))
+fig.savefig(os.path.join(ROOT, "Code", "inference_memory_comparison_224x224.pdf"))
 for k, short in MODELS:
     print(short, rows[k]["p"], "lat %.1f -> %.1f ms" % (stats(rows[k]["t"])[0], stats(rows[k + "_g"]["t"])[0]),
           "mem %.2f -> %.2f MB" % (stats(rows[k]["m"])[0], stats(rows[k + "_g"]["m"])[0]))

@@ -41,7 +41,9 @@ for r in [(889, 560, 1118, 657), (624, 566, 690, 606), (1256, 566, 1320, 606), (
     mark(r)
 # redrawn panel-(a) shapes: decoder trapezoid, DINOv2 trapezoid, Labeling & Scoring box + arrowhead,
 # and the shortened Sim -> tau_+ arrow shaft in panel (c)
-for r in [(460, 122, 512, 250), (856, 124, 968, 247), (973, 137, 1120, 230), (275, 605, 283, 611)]:
+# and the more opaque white band behind "DINOv2" in panel (c)
+for r in [(460, 122, 512, 250), (856, 124, 968, 247), (973, 137, 1120, 230), (275, 605, 283, 611),
+          (97, 588, 209, 626)]:
     mark(r)
 d = np.abs(A - B).max(2)
 bad = (d > 8) & ~m

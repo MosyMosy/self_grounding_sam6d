@@ -71,7 +71,7 @@ This code is based on the [SAM6D](https://github.com/JiehongLin/SAM-6D) codebase
 
 ## Reproducing the revised paper
 
-Pattern Recognition revision (PR-D-26-00740, 2026), branch `revision-pr-2026`.
+Pattern Recognition revision (PR-D-26-00740, 2026), branch `main`.
 
 ### Environment
 
@@ -101,9 +101,10 @@ export PY=python
 | Table 3 (`tab:bop_det`) | same predictions; boxes are derived from the masks; `lab/to_detection.py` strips the masks for the detection upload (edit `json_directory` in the script) | detection JSONs next to the inputs |
 | Table 2 (`tab:bop_pos`) | masks of Table 1 passed to the pose estimators named in the table; the pose stage is not part of this repository | - |
 | Table 4 (`tab:controls`) pooled/per-object/wrong/generic/ViT-B rows, Table B.2 (`tab:controls_ci`) | `bash lab/run_revision_experiments.sh` (inference + `lab/eval_bop_ap.py --bootstrap 1000`), then for each `<ds>` in `lmo tless tudl icbin itodd ycbv`: `$PY lab/paired_bootstrap.py --dataset <ds> --root $PRISMA_BOP_ROOT/BOP --variant pooled=log/rev_pooled_r1/result_<ds>.json --variant per_object=log/rev_per_object/result_<ds>.json --variant shuffled=log/rev_shuffled/result_<ds>.json --variant wrong=log/rev_wrong/result_<ds>.json --variant generic=log/rev_generic/result_<ds>.json --variant vitb=log/rev_vitb/result_<ds>.json --pair per_object-pooled --pair shuffled-pooled --pair wrong-pooled --pair generic-pooled --pair vitb-pooled --pair shuffled-per_object --bootstrap 1000 --seed 0 --out results/controls_paired/<ds>.json` | `log/revision_metrics/<exp>_<ds>.json`, `results/controls_paired/<ds>.json` |
-| Table 4 present/absent rows (pending) | `bash lab/run_revision2.sh 2 2` (auxiliary, not yet used in the paper: `lab/wrong_dataset_delta4.py <dir>` averages paired wrong/absent/full differences from `paired_bootstrap.py` outputs) | `results/rev3/paired/`, `results/rev3/summary.{txt,json}` |
+| Table 4 present/absent rows, matched wrong-dataset Δ | `bash lab/run_revision2.sh 2 2`, then `$PY lab/wrong_dataset_delta4.py results/rev3/wrong_paired` and `$PY lab/fill_present_absent.py` (reads `results/rev3/summary.json`, `results/rev3/wrong_paired/delta4_summary.json`, `results/hb_results.md`; `PRISMA_RESULTS` overrides `results/`) | `results/rev3/paired/`, `results/rev3/summary.{txt,json}`, table rows on stdout |
 | Level-0 ablation SAM6D / MPG / MPG+SG / full | `bash lab/run_revision2.sh 1 1` (per-object rerun: `3 3`) | `results/rev3/summary.{txt,json}` |
-| Table 5 (`tab:pyrender_main`, pending) | `bash lab/run_revision2.sh 4 5` | `results/rev2/summary.{txt,json}` |
+| Table 5 (`tab:pyrender_main`) | `bash lab/run_revision2.sh 4 5`, then `$PY lab/fill_seed_table.py` (add `--level0` for the level-0 variant; `--apply main.tex` writes the table into a manuscript copy) | `results/rev2/summary.{txt,json}`, table on stdout |
+| Table B.3 (`tab:prompt_counts`, prompts and proposals per image) | `bash lab/prompt_counts_run.sh` (Pyrender level 0, ViT-L, fp32; `PRISMA_PEAK_MEM=1` makes `model/detector.py` log per-image #prompts, #proposals and #detections to `log/t7_<variant>_fp32/result_<ds>_peakmem.tsv`), which ends with `$PY lab/prompt_counts_table.py --out results/rev4/prompt_counts` | `results/rev4/prompt_counts.{txt,json}`, `results/rev4/prompt_counts_rows.tex` |
 | HB scores (all revision tables) | `bash lab/run_revision2.sh 6 6`, (HB prediction export for the first-round controls: `bash lab/fill_hb_results.sh`); upload to the BOP server | `log/<exp>/*_hb-test-primesense.json` |
 | ITODD ground truth (Sec. 4.6) | `$PY lab/recover_gt_ids.py itodd_single` | ITODD `scene_gt` files under `$PRISMA_BOP_ROOT/BOP/itodd` |
 | CIs only | `bash lab/run_revision2.sh bootstrap` | `results/rev{2,3}/` |
@@ -126,18 +127,21 @@ the sweep runs themselves are the `run_inference.py` commands above with the cor
 | Fig. 5 `qualitative.pdf` | `$PY lab/qualitative_fig.py render` | `../qualitative.pdf` |
 | Fig. 6a `sim_threshold.pdf` | `$PY lab/sim_threshold.py` | `./sim_threshold.pdf` (current directory) |
 | Fig. 6b `sg_threshold.pdf` | `$PY lab/sg_threshold.py` | `./sg_threshold.pdf` (current directory) |
-| Fig. 7a `inference_memory_comparison.pdf` | `$PY lab/SG_complexity_plot.py` (reads `model_performance.tsv`) | `../inference_memory_comparison.pdf` |
+| Fig. 7a `inference_memory_comparison.pdf` | for `bb` in `dinov2_vitl14 dinov2_vitb14`: `$PY lab/SG_benchmark_scene.py --dataset lmo --backbone $bb --n 100 --out results/rev4/sg_scene_lmo_$bb.tsv > results/rev4/sg_scene_lmo_$bb.log`; then `PRISMA_PAPER=.. $PY lab/SG_scene_plot.py` | `$PRISMA_PAPER/inference_memory_comparison.pdf` |
 | Fig. 7b `time_components.pdf` | `$PY lab/time_components.py` | `../time_components.pdf` |
 | Fig. B.1 `rebuttal_sim_thr.pdf`, Fig. B.3 `G_Dino.pdf` | no script in this repository | - |
 | Fig. B.2a `num_templates.pdf` | `$PY lab/num_templates.py` | `../num_templates.pdf` |
 | Fig. B.2b `prompt_quality.pdf` | `$PY lab/prompt_quality.py` | `../prompt_quality.pdf` |
 | Fig. B.4 `cw_effect.pdf` | `$PY lab/CW_plot.py` | `../cw_effect.pdf` |
-| Graphical abstract | `$PY lab/fix_graphical_abstract.py` | `../graphicalabstract_fixed.pdf` |
+| Graphical abstract | `PRISMA_PAPER=.. $PY lab/make_graphical_abstract.py` (needs `prompt_compare_orig.png` in `$PRISMA_PAPER`; values of Table 1) | `$PRISMA_PAPER/graphicalabstract_fixed.{pdf,png}` |
 
 Fig. 7a backbone cost: `lab/SG_complexity.py` (which produced `model_performance.tsv`) times the SG layer without
 grounding information (`g_info=None`), i.e. with SG inactive, and is superseded by `lab/SG_benchmark_scene.py`,
 which times `encode_full_size(image, g_info)` at the operating point with SG on and off:
 `$PY lab/SG_benchmark_scene.py --dataset lmo --backbone dinov2_vitl14 --n 100 --out <tsv>`.
 `model_performance_2025-06_unknown_gpu.tsv` keeps the earlier measurement (GPU not recorded).
+The Fig. 7a numbers in the paper come from the `SG_benchmark_scene.py` runs in the table above (one RTX 5090, fp32,
+median over 100 LM-O test images); `SG_complexity_plot.py` is the superseded plot of `model_performance.tsv`.
 
-TODO: exact command and output file of the regenerated Fig. 7a (`SG_benchmark_scene.py` runs + plotting script).
+`PRISMA_PAPER` (default `.`) is the folder where `SG_scene_plot.py` and `make_graphical_abstract.py` read and
+write manuscript files; `PRISMA_RESULTS` (default `results`) is the results root of the fill/plot scripts.

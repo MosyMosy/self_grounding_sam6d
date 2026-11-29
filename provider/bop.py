@@ -225,7 +225,7 @@ if __name__ == "__main__":
         ]
     )
     dataset = BOPTemplate(
-        template_dir="/home/nguyen/Documents/datasets/bop23/datasets/templates_pyrender/lmo",
+        template_dir="./data/bop",
         obj_ids=None,
         level_templates=0,
         pose_distribution="all",

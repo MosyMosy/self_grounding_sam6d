@@ -49,12 +49,12 @@ for i, dataset in enumerate(datasets):
     # Mark peak value
     peak_idx = values[i].index(max(values[i]))
     plt.scatter(template_counts[peak_idx], values[i][peak_idx], color="#FFD700", edgecolor="0.2", linewidth=0.5,
-                marker='*', s=170, zorder=3)
+                marker='*', s=60, zorder=3)
 
 # Add star legend entry only once
-plt.scatter([], [], color="#FFD700", edgecolor="0.2", linewidth=0.5, marker='*', s=170, label="Peak value")
+plt.scatter([], [], color="#FFD700", edgecolor="0.2", linewidth=0.5, marker='*', s=60, label="Peak value")
 
-plt.xlabel("Number of views $|C|$ (log scale)", fontsize=label_fontsize)
+plt.xlabel(r"Number of views $|\mathbb{C}|$ (log scale)", fontsize=label_fontsize)
 plt.ylabel("AP (%)", fontsize=label_fontsize)
 # log2 axis: on a linear axis the labels 1, 2, 4, 8 collide at print size
 plt.xscale("log", base=2)

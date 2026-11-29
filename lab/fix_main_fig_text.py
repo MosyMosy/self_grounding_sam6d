@@ -113,13 +113,16 @@ MATH = [
     # A^i_+ and A^i_- under the Q/K/V arrows (centre x 1029), the list comma set with A^i_+
     (r"$A^{i}_{+},$", 34.0, ("c", 1033.7, 583.5)),       # 8.4 pt printed (scripts 5.9 pt)
     (r"$A^{i}_{-}$", 34.0, ("c", 1029.0, 634.5)),
-    (r"$F^{i-1}_{S}$", 29.0, ("lb", 626.0, 604.0)),      # 7.1 pt; between the separator and the branch line
-    (r"$F^{i+1}_{S}$", 28.7, ("lb", 1258.5, 604.0)),     # 7.0 pt; between the layer box and the outer border
-    (r"$\mathrm{Sim}$", 28.7, ("c", 257.5, 607.0)),      # 7.0 pt
-    (r"$\mathrm{Sim}$", 24.0, ("c", 1639.2, 397.7)),     # 7.2 pt (panel b)
+    # scripts are set at 78% of the base size (\DeclareMathSizes in SNIP_TEX) and i-1 / i+1 without binary-
+    # operator spacing, so that the F labels fit their gaps with scripts >= 5.5 pt printed
+    (r"$F^{i{-}1}_{S}$", 29.0, ("lb", 626.0, 604.0)),    # 7.1 pt, scripts 5.6 pt
+    (r"$F^{i{+}1}_{S}$", 28.7, ("lb", 1258.5, 604.0)),   # 7.0 pt, scripts 5.5 pt
+    (r"$\mathrm{Sim}$", 30.0, ("c", 257.5, 607.0)),      # 7.4 pt
+    (r"$\mathrm{Sim}$", 25.0, ("c", 1639.2, 397.7)),     # 7.45 pt (panel b)
 ]
 SNIP_TEX = r"""\documentclass[border=0pt,multi=snip]{standalone}
 \usepackage{amsmath}
+\DeclareMathSizes{10}{10}{7.8}{6}
 \newenvironment{snip}{\ignorespaces}{\ignorespacesafterend}
 \begin{document}
 %s
@@ -143,6 +146,8 @@ REDRAW = [
     ("head", [(975.0, 182.2), (985.0, 185.9), (975.0, 189.6)]),
     # panel c: shorten the shaft of the Sim -> tau_+ arrow (was x 277.0-286.4 at y 607.9)
     ("cover", (276.3, 606.6, 281.5, 609.3), MPG_GREEN),
+    # panel c: the white band behind "DINOv2" over the orange SG blocks made more opaque (contrast)
+    ("band", (99.0, 590.0, 207.0, 624.0), (1, 1, 1)),
 ]
 
 
@@ -216,6 +221,9 @@ def redraw_shapes(page):
         elif kind == "head":
             sh.draw_polyline(item[1] + [item[1][0]])
             sh.finish(color=(0, 0, 0), fill=(0, 0, 0), width=0.75, closePath=True)
+        elif kind == "band":
+            sh.draw_rect(pymupdf.Rect(item[1]))
+            sh.finish(color=None, fill=item[2], fill_opacity=0.85, width=0)
         elif kind == "cover":
             sh.draw_rect(pymupdf.Rect(item[1]))
             sh.finish(color=None, fill=item[2], width=0)

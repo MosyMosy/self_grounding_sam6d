@@ -1,4 +1,6 @@
-"""Correct the graphical abstract (graphicalabstract.pdf -> graphicalabstract_fixed.pdf + PNG preview).
+"""SUPERSEDED (Round 19) by Code/lab/make_graphical_abstract.py, which now writes graphicalabstract_fixed.pdf/.png.
+
+Correct the graphical abstract (graphicalabstract.pdf -> graphicalabstract_fixed.pdf + PNG preview).
 
 Changes (everything else, vector art and images, is kept as is):
   * text: "prompt's maks" -> "prompts' masks"; "This will result is" -> "This will result in";

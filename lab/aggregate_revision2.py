@@ -62,6 +62,7 @@ def ci(x):
 L0_VARIANTS = ["sam6d", "mpg", "mpg_sg", "full", "present", "absent", "per_object"]
 PA_DATASETS = ["tless", "tudl", "itodd", "ycbv"]
 PO_DATASETS = ["lmo", "tless", "tudl", "icbin"]
+NO_ITODD = [d for d in DATASETS if d != "itodd"]  # Delta5 of App. B.7 (ITODD ground truth is rebuilt)
 # (a, b, dataset set used for the mean, label of the mean)
 L0_PAIRS = [
     ("full", "sam6d", DATASETS, "mean6"),
@@ -74,6 +75,8 @@ L0_PAIRS = [
     ("absent", "full", PA_DATASETS, "delta4"),
     ("present", "absent", PA_DATASETS, "delta4"),
     ("per_object", "full", PO_DATASETS, "mean4po"),
+    ("per_object", "full", DATASETS, "mean6"),
+    ("per_object", "full", NO_ITODD, "mean5"),
 ]
 L0_FULL_EXP = "rev_pooled_r1"
 
@@ -122,7 +125,7 @@ def level0(args):
                 row[d]["ap_eval_bop_ap"] = m
                 if abs(m - dd["point"][v]) > 1e-6:
                     checks.append(f"MISMATCH {v} {d}: paired {dd['point'][v]:.4f} vs {mpath} {m:.4f}")
-        for dset, label in ((DATASETS, "mean6"), (PA_DATASETS, "delta4"), (PO_DATASETS, "mean4po")):
+        for dset, label in ((DATASETS, "mean6"), (PA_DATASETS, "delta4"), (PO_DATASETS, "mean4po"), (NO_ITODD, "mean5")):
             if all(d in row for d in dset):
                 r = np.mean([data[d]["rep"][v] for d in dset], axis=0)
                 row[label] = {"ap": float(np.mean([row[d]["ap"] for d in dset])), "ci95": ci(r), "datasets": dset}
@@ -142,7 +145,7 @@ def level0(args):
             entry[label] = {"diff": float(np.mean([entry[d]["diff"] for d in dset])), "ci95": ci(r),
                             "frac_gt0": float(np.mean(r > 0)), "datasets": dset}
         if entry:
-            diffs[f"{a} - {b}"] = entry
+            diffs.setdefault(f"{a} - {b}", {}).update(entry)
 
     meta = {d: {k: data[d][k] for k in ("n_images", "n_bootstrap", "seed")} for d in data}
     out = {"protocol": "Pyrender level-0 templates (template_seed unset), local eval_bop_ap.py AP; "
@@ -152,13 +155,13 @@ def level0(args):
     with open(args.out + ".json", "w") as f:
         json.dump(out, f, indent=1)
 
-    cols = DATASETS + ["mean6", "delta4", "mean4po"]
+    cols = DATASETS + ["mean6", "delta4", "mean4po", "mean5"]
     lines = [
         "Level-0 templates (template_seed unset), paired image-level bootstrap; full = rev_pooled_r1; "
         + "; ".join(f"{d}: n_images={m['n_images']} resamples={m['n_bootstrap']} seed={m['seed']}"
                     for d, m in meta.items()),
         "mean6 = 6-dataset mean; delta4 = mean over " + "/".join(PA_DATASETS)
-        + "; mean4po = mean over " + "/".join(PO_DATASETS),
+        + "; mean4po = mean over " + "/".join(PO_DATASETS) + "; mean5 = mean over " + "/".join(NO_ITODD),
         "",
         "AP, 95% CI | " + " | ".join(cols),
     ]
@@ -269,7 +272,7 @@ def main():
                     p = np.mean([reps[d]["_point"][f"{a}_s{s}"] - reps[d]["_point"][f"{b}_s{s}"] for d in DATASETS])
                     entry["mean"][f"s{s}"] = {"diff": float(p), "ci95": ci(r)}
         if entry:
-            diffs[f"{a} - {b}"] = entry
+            diffs.setdefault(f"{a} - {b}", {}).update(entry)
 
     out = {"ap": table, "paired_diff": diffs}
     os.makedirs(osp.dirname(args.out) or ".", exist_ok=True)
